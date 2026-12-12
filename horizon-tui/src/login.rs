@@ -7,6 +7,7 @@ use ratatui::{
     Frame,
 };
 use serde::Deserialize;
+use std::fs;
 use std::io::{BufRead, BufReader, Write};
 use std::path::Path;
 use std::process::{Child, Command, Stdio};
@@ -82,7 +83,6 @@ pub struct LoginState {
     pub btn_selected: usize,
     pub url_rect: Option<Rect>,
     pub buttons: Vec<&'static str>,
-    // NEW: Holds the parsed device code and verification URL
     pub device_code: Option<String>,
     pub verification_url: Option<String>,
 }
@@ -229,7 +229,8 @@ impl LoginState {
         let stderr = child.stderr.take().ok_or("no stderr")?;
         let (tx, rx) = mpsc::channel::<SignInEvent>();
 
-        let log_out = session_log.map(|f| std::sync::Arc::new(std::sync::Mutex::new(f.try_clone().unwrap())));
+        let log_out = session_log.and_then(|f| f.try_clone().ok())
+            .map(|f| std::sync::Arc::new(std::sync::Mutex::new(f)));
         let log_err = log_out.clone();
 
         let tx_out = tx.clone();
@@ -277,7 +278,6 @@ impl LoginState {
                     SignInEvent::Line(s) => {
                         output.push_str(&s);
                         output.push('\n');
-                        // NEW: Parse device code and URL from the output
                         if let Some(code) = extract_device_code(&s) {
                             self.device_code = Some(code);
                         }
@@ -319,30 +319,24 @@ impl LoginState {
             Err(String::from_utf8_lossy(&out.stderr).trim().to_string())
         }
     }
-
-    // This method is now handled by the verification_url field
-    // pub fn sign_in_url(&self) -> Option<String> { ... }
 }
 
-// NEW: Helper to extract the device code from the launcher output
 fn extract_device_code(line: &str) -> Option<String> {
-    // The launcher typically prints: "... enter the code XXXX-XXXX ..."
-    if let Some(pos) = line.find("code") {
-        let rest = &line[pos..];
-        if let Some(start) = rest.find(|c: char| c.is_alphanumeric()) {
-            let potential_code: String = rest[start..]
-                .chars()
-                .take_while(|c| c.is_alphanumeric() || *c == '-')
-                .collect();
-            if potential_code.len() >= 4 && potential_code.contains('-') {
-                return Some(potential_code);
-            }
+    let lower = line.to_lowercase();
+    if let Some(pos) = lower.find("code") {
+        let rest = &line[pos + 4..];
+        let rest = rest.trim_start_matches(|c: char| !c.is_alphanumeric());
+        let potential_code: String = rest
+            .chars()
+            .take_while(|c| c.is_alphanumeric() || *c == '-')
+            .collect();
+        if potential_code.len() >= 4 {
+            return Some(potential_code);
         }
     }
     None
 }
 
-// NEW: Helper to extract the verification URL from the launcher output
 fn extract_verification_url(line: &str) -> Option<String> {
     for word in line.split_whitespace() {
         if word.starts_with("https://") {
@@ -434,7 +428,6 @@ pub fn draw(f: &mut Frame, app: &mut App) {
         }
     }
 
-    // Render Buttons
     let btn_layout = Layout::horizontal([
         Constraint::Length(12), Constraint::Length(12), Constraint::Length(12), Constraint::Min(0)
     ]).split(chunks[5]);
@@ -469,10 +462,8 @@ fn draw_signing_in(f: &mut Frame, area: Rect, login: &mut LoginState) {
         Line::from(""),
     ];
 
-    // Display the URL if we have it
     if let Some(url) = &login.verification_url {
         text.push(Line::from(Span::styled(url.clone(), Style::default().fg(Color::Cyan).add_modifier(Modifier::UNDERLINED))));
-        // Save rect for clicking
         let url_rect = Rect { x: area.x, y: area.y + 5, width: area.width, height: 1 };
         login.url_rect = Some(url_rect);
     } else {
@@ -483,7 +474,6 @@ fn draw_signing_in(f: &mut Frame, area: Rect, login: &mut LoginState) {
     text.push(Line::from(Span::styled("Then enter the code:", Style::default().fg(Color::DarkGray))));
     text.push(Line::from(""));
 
-    // Display the device code if we have it
     if let Some(code) = &login.device_code {
         text.push(Line::from(Span::styled(code.clone(), Style::default().fg(Color::Green).add_modifier(Modifier::BOLD))));
     } else {

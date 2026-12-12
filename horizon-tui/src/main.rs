@@ -37,7 +37,6 @@ pub struct App {
     pub base_dir: PathBuf,
     pub zip_dir: PathBuf,
     pub log_dir: PathBuf,
-    // NEW: Holds the single session log file
     pub session_log: Option<fs::File>,
 }
 
@@ -61,12 +60,18 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         let _ = fs::create_dir_all(&zip_dir);
         let _ = fs::create_dir_all(&log_dir);
 
-        // NEW: Create the single session log file
+        // Generate date string (DD-MM-YY_HH-MM-SS) for log file
         let now = std::time::SystemTime::now()
             .duration_since(std::time::UNIX_EPOCH)
             .unwrap()
             .as_secs();
-        let log_path = log_dir.join(format!("session-{}.txt", now));
+        let date_str = Command::new("date")
+            .arg("+%d-%m-%y_%H-%M-%S")
+            .output()
+            .map(|o| String::from_utf8_lossy(&o.stdout).trim().to_string())
+            .unwrap_or_else(|_| format!("{}", now));
+        
+        let log_path = log_dir.join(format!("{}.txt", date_str));
         let session_log = fs::File::create(&log_path).ok();
 
         let mut app = App {
@@ -307,7 +312,6 @@ fn download_launcher(boot: &mut BootState, terminal: &mut DefaultTerminal, app: 
     boot.progress = 0.0;
     terminal.draw(|f| tui::draw(f, boot)).ok();
 
-    // Use the official GitHub releases URL
     let url = "https://github.com/horizon-rust/horizon/releases/download/launcher-v0.2.24/horizon-launcher-linux-x86_64.tar.gz";
     let resp = match ureq::get(url).set("User-Agent", USER_AGENT).call() {
         Ok(r) => r,
@@ -356,7 +360,6 @@ fn download_launcher(boot: &mut BootState, terminal: &mut DefaultTerminal, app: 
     }
     drop(f);
     
-    // Detect file type & extract
     let mut magic = [0u8; 4];
     if let Ok(mut file) = fs::File::open(&tmp_path) {
         let _ = file.read_exact(&mut magic);
@@ -383,7 +386,6 @@ fn download_launcher(boot: &mut BootState, terminal: &mut DefaultTerminal, app: 
         let _ = fs::rename(&tmp_path, &exe_path);
     }
 
-    // If extracted, find launcher and move it
     if let Ok(entries) = fs::read_dir(&dest) {
         for entry in entries.flatten() {
             let p = entry.path();
@@ -394,7 +396,6 @@ fn download_launcher(boot: &mut BootState, terminal: &mut DefaultTerminal, app: 
         }
     }
 
-    // Make executable
     #[cfg(unix)]
     {
         use std::os::unix::fs::PermissionsExt;
