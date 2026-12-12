@@ -1,66 +1,75 @@
+// src/login.rs
 use ratatui::{
     layout::{Alignment, Constraint, Layout, Rect},
-    style::{Color, Style},
-    widgets::{Block, Borders, Clear, Gauge, Paragraph},
+    style::{Color, Modifier, Style},
+    text::{Line, Span},
+    widgets::{Block, Borders, Clear, List, ListItem, ListState, Paragraph},
     Frame,
 };
 use crate::App;
 
 pub fn draw(f: &mut Frame, app: &App) {
     let area = f.area();
-    
-    // 1. Calculate centered popup area (50% width, 30% height)
-    let popup_area = centered_rect(50, 30, area);
-    
-    // 2. Clear background before drawing popup
-    f.render_widget(Clear, popup_area);
+    let popup = centered_rect(40, 25, area);
+    f.render_widget(Clear, popup);
 
-    // 3. Draw the main Block
-    let block = Block::default()
-        .borders(Borders::ALL)
-        .title(" Updating Horizon ");
-    let inner_area = block.inner(popup_area);
-    f.render_widget(block, popup_area);
+    let block = Block::default().borders(Borders::ALL).title(" Login ");
+    let inner = block.inner(popup);
+    f.render_widget(block, popup);
 
-    // 4. Split inner area into vertical chunks for status and progress bar
     let chunks = Layout::vertical([
-        Constraint::Length(1), // Spacer
-        Constraint::Length(1), // Status Text
-        Constraint::Length(1), // Spacer
-        Constraint::Length(3), // Progress Bar
-        Constraint::Min(0),    // Rest
+        Constraint::Length(1), // spacer
+        Constraint::Length(1), // status
+        Constraint::Length(1), // spacer
+        Constraint::Min(3),    // options
     ])
-    .split(inner_area);
+    .split(inner);
 
-    // 5. Render Status Text
-    let status_paragraph = Paragraph::new(app.boot_status.clone())
-        .alignment(Alignment::Center)
-        .style(Style::default().fg(Color::Yellow));
-    f.render_widget(status_paragraph, chunks[1]);
+    // Status line: "Login as \"User\"" or "Not logged in"
+    let (status, color) = if app.is_logged_in {
+        (format!("Login as \"{}\"", app.username), Color::Green)
+    } else {
+        ("Not logged in".to_string(), Color::Red)
+    };
+    f.render_widget(
+        Paragraph::new(status)
+            .alignment(Alignment::Center)
+            .style(Style::default().fg(color)),
+        chunks[1],
+    );
 
-    // 6. Render Progress Bar (Gauge)
-    let progress_ratio = app.boot_progress / 100.0;
-    let gauge = Gauge::default()
-        .block(Block::default().borders(Borders::NONE))
-        .gauge_style(Style::default().fg(Color::Green))
-        .ratio(progress_ratio)
-        .label(format!("{:.0}%", app.boot_progress));
-    f.render_widget(gauge, chunks[3]);
+    // Options list
+    let items: Vec<ListItem> = app
+        .login_options
+        .iter()
+        .map(|&opt| ListItem::new(Line::from(Span::raw(opt))))
+        .collect();
+
+    let list = List::new(items)
+        .highlight_style(
+            Style::default()
+                .bg(Color::DarkGray)
+                .add_modifier(Modifier::BOLD),
+        )
+        .highlight_symbol(">> ");
+
+    let mut state = ListState::default();
+    state.select(Some(app.login_selected));
+
+    f.render_stateful_widget(list, chunks[3], &mut state);
 }
 
-/// Helper function to create a centered rectangle
 fn centered_rect(percent_x: u16, percent_y: u16, r: Rect) -> Rect {
-    let popup_layout = Layout::vertical([
+    let v = Layout::vertical([
         Constraint::Percentage((100 - percent_y) / 2),
         Constraint::Percentage(percent_y),
         Constraint::Percentage((100 - percent_y) / 2),
     ])
     .split(r);
-
     Layout::horizontal([
         Constraint::Percentage((100 - percent_x) / 2),
         Constraint::Percentage(percent_x),
         Constraint::Percentage((100 - percent_x) / 2),
     ])
-    .split(popup_layout[1])[1]
+    .split(v[1])[1]
 }

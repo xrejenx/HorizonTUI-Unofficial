@@ -201,7 +201,7 @@ where
     state.status = "Locating horizon-launcher…".into();
     redraw(app);
     if let Some(path) = locate_launcher(&mut state, &mut app, &mut redraw) {
-        app.launcher_path = path;
+        app.launcher_path = Some(path);
     } else {
         // User cancelled – app will exit
         return;
