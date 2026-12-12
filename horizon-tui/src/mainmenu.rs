@@ -362,7 +362,7 @@ pub fn draw(f: &mut Frame, app: &mut App) {
         .borders(Borders::ALL)
         .border_style(Style::default().fg(theme.border))
         .style(Style::default().bg(theme.bg))
-        .title(Span::styled("-[ Horizon Launcher ]", Style::default().fg(theme.accent)))
+        .title(Span::styled("[ Horizon Launcher ]", Style::default().fg(theme.accent)))
         .title_alignment(Alignment::Left);
     
     let inner_area = block.inner(popup);
@@ -426,14 +426,16 @@ pub fn draw(f: &mut Frame, app: &mut App) {
     // ── Main Area ───────────────────────────────────────────
     let main_area = chunks[1];
     let main_chunks = Layout::vertical([
-        Constraint::Length(2), // Top tabs
+        Constraint::Length(3), // Top tabs (top border connects with sidebar)
         Constraint::Length(3), // Title & Buttons
         Constraint::Length(2), // Sub tabs
         Constraint::Min(0),    // Content list
     ]).split(main_area);
 
-    // 1. Top Tabs
-    let top_tab_block = Block::default().borders(Borders::BOTTOM).border_style(Style::default().fg(theme.border));
+    // 1. Top Tabs — TOP border so the line connects flush with the sidebar's top border
+    let top_tab_block = Block::default()
+        .borders(Borders::TOP | Borders::BOTTOM)
+        .border_style(Style::default().fg(theme.border));
     let top_tab_inner = top_tab_block.inner(main_chunks[0]);
     f.render_widget(top_tab_block, main_chunks[0]);
 
