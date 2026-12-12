@@ -85,6 +85,14 @@ pub fn handle_key(app: &mut App, key: crossterm::event::KeyCode) {
         }
         crossterm::event::KeyCode::Enter => {
             app.install_state.open = false;
+            if let Some(launcher) = app.launcher_path.clone() {
+                if let Some(inst) = app.install_state.instances.get(app.install_state.selected_instance) {
+                    let mod_name = app.install_state.mod_name.clone();
+                    let _ = std::process::Command::new(launcher)
+                        .args(["mods", "install", &mod_name, "--source", "horizon", "--instance", inst])
+                        .spawn();
+                }
+            }
         }
         _ => {}
     }

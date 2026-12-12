@@ -25,7 +25,6 @@ pub fn handle_key(app: &mut App, key: crossterm::event::KeyCode) {
     if !app.dex_state.open { return; }
     if key == crossterm::event::KeyCode::Esc {
         app.dex_state.open = false;
-        app.screen = crate::AppScreen::ModPage;
     }
 }
 

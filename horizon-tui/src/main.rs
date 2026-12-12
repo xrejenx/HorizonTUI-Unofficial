@@ -515,11 +515,25 @@ fn run_main_loop(
 
         terminal.draw(|f| match app.screen {
             AppScreen::Login => login::draw(f, app),
-            AppScreen::MainMenu => mainmenu::draw(f, app),
+            AppScreen::MainMenu => {
+                mainmenu::draw(f, app);
+                if app.mod_page_state.show {
+                    modpage::draw(f, app);
+                }
+                if app.install_state.open {
+                    installmod::draw(f, app);
+                }
+                if app.dex_state.open {
+                    modpage_dex::draw(f, app);
+                }
+            },
             AppScreen::ModPage => {
                 modpage::draw(f, app);
                 if app.install_state.open {
                     installmod::draw(f, app);
+                }
+                if app.dex_state.open {
+                    modpage_dex::draw(f, app);
                 }
             },
             AppScreen::ModPageDex => modpage_dex::draw(f, app),
@@ -582,7 +596,15 @@ fn run_main_loop(
                         }
                     }
                     AppScreen::MainMenu => {
-                        mainmenu::handle_key(app, k.code);
+                        if app.dex_state.open {
+                            modpage_dex::handle_key(app, k.code);
+                        } else if app.install_state.open {
+                            installmod::handle_key(app, k.code);
+                        } else if app.mod_page_state.show {
+                            modpage::handle_key(app, k.code);
+                        } else {
+                            mainmenu::handle_key(app, k.code);
+                        }
                     }
                     AppScreen::ModPage => {
                         if app.install_state.open {
@@ -610,7 +632,15 @@ fn run_main_loop(
                     if app.screen == AppScreen::Login {
                         app.login_state.handle_click(m.column, m.row, &launcher, &app.log_dir);
                     } else if app.screen == AppScreen::MainMenu {
-                        mainmenu::handle_click(app, m.column, m.row);
+                        if app.dex_state.open {
+                            // handle click in dex if needed
+                        } else if app.install_state.open {
+                            // handle click in install if needed
+                        } else if app.mod_page_state.show {
+                            modpage::handle_click(app, m.column, m.row);
+                        } else {
+                            mainmenu::handle_click(app, m.column, m.row);
+                        }
                     } else if app.screen == AppScreen::ModPage {
                         modpage::handle_click(app, m.column, m.row);
                     }

@@ -323,7 +323,7 @@ pub fn handle_scroll(app: &mut App, delta: i32) {
 pub fn handle_click(app: &mut App, x: u16, y: u16) {
     if let Some(rect) = app.menu_state.mods_btn_rect {
         if x >= rect.x && x < rect.x + rect.width && y >= rect.y && y < rect.y + rect.height {
-            app.screen = crate::AppScreen::ModPage;
+            app.mod_page_state.show = true;
             if let Some(p) = app.launcher_path.clone() {
                 app.mod_page_state.start_search(&p, "");
             }
