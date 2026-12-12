@@ -352,7 +352,6 @@ fn download_launcher(boot: &mut BootState, terminal: &mut DefaultTerminal, app: 
     boot.progress = 0.0;
     terminal.draw(|f| tui::draw(f, boot)).ok();
 
-    // 1. Fetch latest launcher release from GitHub API
     let api_url = format!("https://api.github.com/repos/{}/releases", LAUNCHER_REPO);
     let resp = ureq::get(&api_url)
         .set("User-Agent", USER_AGENT)
@@ -360,17 +359,13 @@ fn download_launcher(boot: &mut BootState, terminal: &mut DefaultTerminal, app: 
         .map_err(|e| format!("API error: {}", e))?;
     let body = resp.into_string().map_err(|e| format!("Read error: {}", e))?;
 
-    // 2. Find the latest release tagged as a launcher
     let release = extract_launcher_release(&body).ok_or("No launcher release found")?;
-
-    // 3. Find the correct Linux asset
     let asset_url = extract_linux_asset(&release).ok_or("No Linux asset found in release")?;
 
     boot.status = format!("Downloading from: {}", asset_url);
     boot.progress = 0.0;
     terminal.draw(|f| tui::draw(f, boot)).ok();
 
-    // 4. Download the asset
     let resp = ureq::get(&asset_url)
         .set("User-Agent", USER_AGENT)
         .call()
@@ -404,7 +399,6 @@ fn download_launcher(boot: &mut BootState, terminal: &mut DefaultTerminal, app: 
     }
     drop(f);
 
-    // 5. Extract and move the launcher
     boot.status = "Extracting…".into();
     boot.progress = 100.0;
     terminal.draw(|f| tui::draw(f, boot)).ok();
@@ -527,6 +521,8 @@ fn run_main_loop(
                             KeyCode::Tab => app.login_state.toggle_focus(),
                             KeyCode::Down | KeyCode::Char('j') => app.login_state.move_down(),
                             KeyCode::Up | KeyCode::Char('k') => app.login_state.move_up(),
+                            KeyCode::Right | KeyCode::Char('l') => app.login_state.move_right(),
+                            KeyCode::Left | KeyCode::Char('h') => app.login_state.move_left(),
                             KeyCode::Enter => {
                                 if app.login_state.focus == login::LoginFocus::Accounts {
                                     if app.login_state.accounts.is_empty() {
@@ -549,6 +545,8 @@ fn run_main_loop(
                                                 if let Some(p) = app.launcher_path.clone() {
                                                     app.menu_state.refresh(&p);
                                                 }
+                                            } else {
+                                                app.login_state.status = "Must be logged in to continue".into();
                                             }
                                         }
                                         3 => return Ok(()),

@@ -117,7 +117,12 @@ impl LoginState {
                 }
             }
             LoginFocus::Buttons => {
-                if self.btn_selected > 0 { self.btn_selected -= 1; }
+                if self.btn_selected > 0 {
+                    self.btn_selected -= 1;
+                } else if !self.accounts.is_empty() {
+                    self.focus = LoginFocus::Accounts;
+                    self.selected = self.accounts.len() - 1;
+                }
             }
         }
     }
@@ -126,12 +131,43 @@ impl LoginState {
         match self.focus {
             LoginFocus::Accounts => {
                 if !self.accounts.is_empty() {
-                    self.selected = (self.selected + 1) % self.accounts.len();
+                    if self.selected + 1 < self.accounts.len() {
+                        self.selected += 1;
+                    } else {
+                        self.focus = LoginFocus::Buttons;
+                        self.btn_selected = 0;
+                    }
+                } else {
+                    self.focus = LoginFocus::Buttons;
                 }
             }
             LoginFocus::Buttons => {
-                if self.btn_selected + 1 < self.buttons.len() { self.btn_selected += 1; }
+                if self.btn_selected + 1 < self.buttons.len() {
+                    self.btn_selected += 1;
+                }
             }
+        }
+    }
+
+    pub fn move_left(&mut self) {
+        if self.focus == LoginFocus::Buttons {
+            if self.btn_selected == 0 {
+                self.btn_selected = self.buttons.len() - 1;
+            } else {
+                self.btn_selected -= 1;
+            }
+        } else {
+            self.focus = LoginFocus::Buttons;
+            self.btn_selected = self.buttons.len() - 1;
+        }
+    }
+
+    pub fn move_right(&mut self) {
+        if self.focus == LoginFocus::Buttons {
+            self.btn_selected = (self.btn_selected + 1) % self.buttons.len();
+        } else {
+            self.focus = LoginFocus::Buttons;
+            self.btn_selected = 0;
         }
     }
 

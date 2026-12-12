@@ -48,7 +48,6 @@ pub struct MainMenuState {
     pub selected_instance: usize,
     pub version_list: Vec<String>,
     pub installed_versions: Vec<String>,
-    // Rects for mouse clicks
     pub tab_rects: Vec<Rect>,
     pub instance_rects: Vec<Rect>,
 }
