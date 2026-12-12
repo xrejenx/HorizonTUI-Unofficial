@@ -12,9 +12,14 @@ use crossterm::{
 use ratatui::DefaultTerminal;
 use std::fs;
 use std::io::{stdout, Read, Write};
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
 use std::process::Command;
-use std::time::{Duration, SystemTime};
+use std::time::Duration;
+use tui::{BootPhase, BootState};
+
+const TUI_REPO: &str = "xrejenx/HorizonTUI-Unofficial";
+const TUI_VERSION_FILE: &str = ".version.txt";
+const USER_AGENT: &str = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36";
 use tui::{BootPhase, BootState};
 
 const TUI_REPO: &str = "xrejenx/HorizonTUI-Unofficial";
