@@ -185,7 +185,7 @@ impl LoginState {
     pub fn refresh(&mut self, launcher: &Path, _log_dir: &Path, session_log: Option<&mut fs::File>) {
         let out = Command::new(launcher).args(["account", "list", "--json"]).output();
         if let Ok(o) = &out {
-            if let Some(log) = session_log {
+            if let Some(log) = session_log.as_deref_mut() {
                 let _ = writeln!(log, "=== CMD: account list ===");
                 let _ = writeln!(log, "STATUS: {:?}", o.status);
                 let _ = writeln!(log, "--- STDOUT ---");
@@ -295,15 +295,15 @@ impl LoginState {
         finished
     }
 
-    pub fn finish_sign_in(&mut self, launcher: &Path, _log_dir: &Path, session_log: Option<&mut fs::File>) {
+    pub fn finish_sign_in(&mut self, launcher: &Path, log_dir: &Path, session_log: Option<&mut fs::File>) {
         self.sign_in = SignInState::Idle;
-        self.refresh(launcher, _log_dir, session_log);
+        self.refresh(launcher, log_dir, session_log);
     }
 
-    pub fn select_account(&mut self, launcher: &Path, name: &str, _log_dir: &Path, session_log: Option<&mut fs::File>) -> Result<(), String> {
+    pub fn select_account(&mut self, launcher: &Path, name: &str, log_dir: &Path, mut session_log: Option<&mut fs::File>) -> Result<(), String> {
         let out = Command::new(launcher).args(["account", "select", name]).output().map_err(|e| e.to_string())?;
         
-        if let Some(ref mut log) = session_log {
+        if let Some(log) = session_log.as_mut() {
             let _ = writeln!(log, "=== CMD: account select {} ===", name);
             let _ = writeln!(log, "STATUS: {:?}", out.status);
             let _ = writeln!(log, "--- STDOUT ---");
@@ -313,7 +313,7 @@ impl LoginState {
         }
 
         if out.status.success() {
-            self.refresh(launcher, _log_dir, session_log);
+            self.refresh(launcher, log_dir, session_log);
             Ok(())
         } else {
             Err(String::from_utf8_lossy(&out.stderr).trim().to_string())
