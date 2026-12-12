@@ -362,7 +362,7 @@ pub fn draw(f: &mut Frame, app: &mut App) {
         .borders(Borders::ALL)
         .border_style(Style::default().fg(theme.border))
         .style(Style::default().bg(theme.bg))
-        .title(Span::styled("[ Horizon Launcher ]", Style::default().fg(theme.accent)))
+        .title(Span::styled(" Horizon Launcher ", Style::default().fg(theme.accent_text).bg(theme.accent)))
         .title_alignment(Alignment::Left);
     
     let inner_area = block.inner(popup);
@@ -380,7 +380,7 @@ pub fn draw(f: &mut Frame, app: &mut App) {
 
     // Sidebar (Instances)
     let side_block = Block::default()
-        .borders(Borders::LEFT | Borders::BOTTOM | Borders::RIGHT)
+        .borders(Borders::RIGHT)
         .border_style(Style::default().fg(theme.border));
     let side_inner = side_block.inner(chunks[0]);
     f.render_widget(side_block, chunks[0]);
