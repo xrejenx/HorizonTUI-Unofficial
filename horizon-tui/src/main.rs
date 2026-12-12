@@ -5,7 +5,7 @@ mod tui;
 use crossterm::{
     event::{
         self, DisableMouseCapture, EnableMouseCapture, Event, KeyCode, KeyEventKind,
-        MouseButton, MouseEventKind,
+        MouseEventKind,
     },
     execute,
 };
@@ -31,11 +31,8 @@ pub enum AppScreen {
 
 pub struct App {
     pub screen: AppScreen,
-    pub login_selected: usize,
-    pub login_options: Vec<&'static str>,
-    pub is_logged_in: bool,
-    pub username: String,
     pub launcher_path: Option<PathBuf>,
+    pub login_state: login::LoginState,
 }
 
 // ─────────────────────────────────────────────────────────────
@@ -47,11 +44,8 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
 
     let mut app = App {
         screen: AppScreen::Login,
-        login_selected: 0,
-        login_options: vec!["Switch", "Logout", "Continue"],
-        is_logged_in: true,
-        username: "User".into(),
         launcher_path: None,
+        login_state: login::LoginState::default(),
     };
 
     let res = run_boot(&mut terminal, &mut app);
@@ -82,7 +76,7 @@ fn run_boot(
     terminal.draw(|f| tui::draw(f, &boot))?;
 
     match install_deps(&mut boot, terminal) {
-        Ok(true) => {} // already fine
+        Ok(true) => {}  // already fine
         Ok(false) => {} // ran installer
         Err(DepError::NoPkgMgr) => {
             boot.input_mode = true;
@@ -184,9 +178,7 @@ fn run_boot(
                     }
                 }
                 KeyCode::Down => {
-                    if !boot.input_mode
-                        && boot.selected_path + 1 < boot.found_paths.len()
-                    {
+                    if !boot.input_mode && boot.selected_path + 1 < boot.found_paths.len() {
                         boot.selected_path += 1;
                     }
                 }
@@ -212,17 +204,14 @@ fn run_boot(
                             boot.status = format!("Not a file: {}", p.display());
                         }
                     } else if !boot.found_paths.is_empty() {
-                        app.launcher_path =
-                            Some(boot.found_paths[boot.selected_path].clone());
+                        app.launcher_path = Some(boot.found_paths[boot.selected_path].clone());
                     }
                 }
                 _ => {}
             },
             Event::Mouse(m) => match m.kind {
                 MouseEventKind::ScrollDown => {
-                    if !boot.input_mode
-                        && boot.selected_path + 1 < boot.found_paths.len()
-                    {
+                    if !boot.input_mode && boot.selected_path + 1 < boot.found_paths.len() {
                         boot.selected_path += 1;
                     }
                 }
@@ -264,7 +253,6 @@ fn install_deps(
             .unwrap_or(false)
     };
 
-    // If curl/jq/git/unzip are already present, done
     if has("curl") && has("jq") && has("git") && has("unzip") {
         boot.progress = 100.0;
         boot.status = "Dependencies OK".into();
@@ -413,7 +401,9 @@ fn search_launchers() -> Vec<PathBuf> {
     let mut out = Vec::new();
     let mut seen = std::collections::HashSet::new();
 
-    let push = |p: PathBuf, out: &mut Vec<PathBuf>, seen: &mut std::collections::HashSet<PathBuf>| {
+    let push = |p: PathBuf,
+                out: &mut Vec<PathBuf>,
+                seen: &mut std::collections::HashSet<PathBuf>| {
         if p.is_file() && seen.insert(p.clone()) {
             out.push(p);
         }
@@ -421,7 +411,6 @@ fn search_launchers() -> Vec<PathBuf> {
 
     let home = std::env::var("HOME").unwrap_or_default();
 
-    // Cached path
     let cfg = PathBuf::from(&home).join(".config/horizon-cli/path.conf");
     if let Ok(s) = std::fs::read_to_string(&cfg) {
         let dir = s.trim();
@@ -434,7 +423,6 @@ fn search_launchers() -> Vec<PathBuf> {
         }
     }
 
-    // Common locations
     for c in [
         format!("{}/.local/bin/horizon-launcher", home),
         format!("{}/Documents/HorizonMC/horizon-launcher", home),
@@ -444,7 +432,6 @@ fn search_launchers() -> Vec<PathBuf> {
         push(PathBuf::from(c), &mut out, &mut seen);
     }
 
-    // $PATH
     if let Ok(path_var) = std::env::var("PATH") {
         for dir in path_var.split(':') {
             push(
@@ -581,85 +568,115 @@ fn run_main_loop(
     terminal: &mut DefaultTerminal,
     app: &mut App,
 ) -> Result<(), Box<dyn std::error::Error>> {
+    // Initial account refresh
+    if let Some(p) = app.launcher_path.clone() {
+        app.login_state.refresh(&p);
+    }
+
     loop {
+        // 1. Poll sign-in progress
+        if app.login_state.poll_sign_in() {
+            if let Some(p) = app.launcher_path.clone() {
+                app.login_state.finish_sign_in(&p);
+            }
+        }
+
+        // 2. Draw
         terminal.draw(|f| match app.screen {
             AppScreen::Login => login::draw(f, app),
             AppScreen::MainMenu => {}
         })?;
 
+        // 3. Handle events
         if !event::poll(Duration::from_millis(100))? {
             continue;
         }
 
         match event::read()? {
-            Event::Key(k) if k.kind == KeyEventKind::Press => match k.code {
-                KeyCode::Char('q') | KeyCode::Esc => return Ok(()),
-                KeyCode::Down | KeyCode::Char('j') => {
-                    if !app.login_options.is_empty() {
-                        app.login_selected =
-                            (app.login_selected + 1) % app.login_options.len();
+            Event::Key(k) if k.kind == KeyEventKind::Press => {
+                // Ignore most keys while signing in
+                if app.login_state.is_signing_in() {
+                    if matches!(k.code, KeyCode::Char('q') | KeyCode::Esc) {
+                        return Ok(());
                     }
+                    continue;
                 }
-                KeyCode::Up | KeyCode::Char('k') => {
-                    if !app.login_options.is_empty() {
-                        app.login_selected = (app.login_selected
-                            + app.login_options.len()
-                            - 1)
-                            % app.login_options.len();
+
+                let launcher = match app.launcher_path.clone() {
+                    Some(p) => p,
+                    None => return Ok(()),
+                };
+
+                match k.code {
+                    KeyCode::Char('q') | KeyCode::Esc => return Ok(()),
+
+                    KeyCode::Down | KeyCode::Char('j') => {
+                        if !app.login_state.accounts.is_empty() {
+                            app.login_state.selected = (app.login_state.selected + 1)
+                                % app.login_state.accounts.len();
+                        }
                     }
-                }
-                KeyCode::Enter => {
-                    if !app.login_options.is_empty() {
-                        handle_login_action(app);
+                    KeyCode::Up | KeyCode::Char('k') => {
+                        if !app.login_state.accounts.is_empty() {
+                            app.login_state.selected = (app.login_state.selected
+                                + app.login_state.accounts.len()
+                                - 1)
+                                % app.login_state.accounts.len();
+                        }
                     }
+
+                    KeyCode::Char('l') | KeyCode::Char('L') => {
+                        let _ = app.login_state.start_sign_in(&launcher);
+                    }
+                    KeyCode::Char('s') | KeyCode::Char('S') => {
+                        let _ = app.login_state.start_sign_in(&launcher);
+                    }
+                    KeyCode::Char('c') | KeyCode::Char('C') => {
+                        if app.login_state.is_logged_in() {
+                            // TODO: transition to AppScreen::MainMenu
+                            app.login_state.status = "Proceeding to main menu…".into();
+                        }
+                    }
+
+                    KeyCode::Enter => {
+                        if app.login_state.accounts.is_empty() {
+                            let _ = app.login_state.start_sign_in(&launcher);
+                        } else {
+                            let name = app.login_state.accounts[app.login_state.selected]
+                                .name
+                                .clone();
+                            match app.login_state.select_account(&launcher, &name) {
+                                Ok(()) => {
+                                    app.login_state.status = format!("Switched to {}", name);
+                                }
+                                Err(e) => {
+                                    app.login_state.status =
+                                        format!("Select failed: {}", e);
+                                }
+                            }
+                        }
+                    }
+                    _ => {}
                 }
-                _ => {}
-            },
+            }
             Event::Mouse(m) => match m.kind {
                 MouseEventKind::ScrollDown => {
-                    if !app.login_options.is_empty() {
-                        app.login_selected =
-                            (app.login_selected + 1) % app.login_options.len();
+                    if !app.login_state.accounts.is_empty() {
+                        app.login_state.selected = (app.login_state.selected + 1)
+                            % app.login_state.accounts.len();
                     }
                 }
                 MouseEventKind::ScrollUp => {
-                    if !app.login_options.is_empty() {
-                        app.login_selected = (app.login_selected
-                            + app.login_options.len()
+                    if !app.login_state.accounts.is_empty() {
+                        app.login_state.selected = (app.login_state.selected
+                            + app.login_state.accounts.len()
                             - 1)
-                            % app.login_options.len();
+                            % app.login_state.accounts.len();
                     }
-                }
-                MouseEventKind::Down(MouseButton::Left) => {
-                    // TODO: hit-test against login.rs's List Rect
                 }
                 _ => {}
             },
             _ => {}
         }
-    }
-}
-
-fn handle_login_action(app: &mut App) {
-    match app.login_options[app.login_selected] {
-        "Continue" => {
-            // TODO: transition to main menu (AppScreen::MainMenu)
-        }
-        "Switch" => {
-            // TODO: spawn `horizon-launcher account sign-in`
-        }
-        "Logout" => {
-            app.is_logged_in = false;
-            app.username.clear();
-            app.login_options = vec!["Login"];
-            app.login_selected = 0;
-        }
-        "Login" => {
-            app.is_logged_in = true;
-            app.username = "User".into();
-            app.login_options = vec!["Switch", "Logout", "Continue"];
-            app.login_selected = 0;
-        }
-        _ => {}
     }
 }
