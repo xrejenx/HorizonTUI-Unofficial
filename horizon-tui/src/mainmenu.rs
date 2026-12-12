@@ -1,7 +1,7 @@
 // src/mainmenu.rs
 use ratatui::{
     layout::{Alignment, Constraint, Layout, Rect},
-    style::{Color, Modifier, Style},
+    style::{Modifier, Style},
     text::{Line, Span},
     widgets::{Block, Borders, Clear, List, ListItem, ListState, Paragraph},
     Frame,
@@ -332,6 +332,27 @@ pub fn handle_click(app: &mut App, x: u16, y: u16) {
     }
     if let Some(rect) = app.menu_state.folder_btn_rect {
         if x >= rect.x && x < rect.x + rect.width && y >= rect.y && y < rect.y + rect.height {
+            if let Some(_p) = app.launcher_path.clone() {
+                let inst_name = app.menu_state.instances.get(app.menu_state.selected_instance).map(|i| i.name.clone()).unwrap_or_default();
+                let path = app.base_dir.join("instances").join(inst_name);
+                #[cfg(target_os = "linux")]
+                let _ = Command::new("xdg-open").arg(&path).spawn();
+                #[cfg(target_os = "macos")]
+                let _ = Command::new("open").arg(&path).spawn();
+                #[cfg(target_os = "windows")]
+                let _ = Command::new("cmd").args(["/C", "start", &path.to_string_lossy()]).spawn();
+            }
+            return;
+        }
+    }
+    if let Some(rect) = app.menu_state.edit_btn_rect {
+        if x >= rect.x && x < rect.x + rect.width && y >= rect.y && y < rect.y + rect.height {
+            // Edit action
+            return;
+        }
+    }
+    if let Some(rect) = app.menu_state.folder_btn_rect {
+        if x >= rect.x && x < rect.x + rect.width && y >= rect.y && y < rect.y + rect.height {
             if let Some(p) = app.launcher_path.clone() {
                 let inst_name = app.menu_state.instances.get(app.menu_state.selected_instance).map(|i| i.name.clone()).unwrap_or_default();
                 let path = app.base_dir.join("instances").join(inst_name);
@@ -385,6 +406,16 @@ pub fn handle_click(app: &mut App, x: u16, y: u16) {
 // Draw
 // ─────────────────────────────────────────────────────────────
 pub fn draw(f: &mut Frame, app: &mut App) {
+    if app.mod_page_state.show {
+        crate::modpage::draw(f, app);
+        if app.install_state.open {
+            crate::installmod::draw(f, app);
+        }
+        if app.dex_state.open {
+            crate::modpage_dex::draw(f, app);
+        }
+        return;
+    }
     let theme = &app.theme;
     let area = f.area();
 

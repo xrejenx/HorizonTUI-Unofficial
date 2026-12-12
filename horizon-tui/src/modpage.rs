@@ -1,6 +1,6 @@
 use ratatui::{
     layout::{Alignment, Constraint, Layout, Rect},
-    style::{Color, Modifier, Style},
+    style::{Modifier, Style},
     text::{Line, Span},
     widgets::{Block, Borders, Clear, List, ListItem, ListState, Paragraph, Wrap},
     Frame,
@@ -132,6 +132,12 @@ pub fn handle_key(app: &mut App, key: crossterm::event::KeyCode) {
                 app.mod_page_state.selected_mod_index = (app.mod_page_state.selected_mod_index + app.mod_page_state.mods.len() - 1) % app.mod_page_state.mods.len();
             }
         }
+        crossterm::event::KeyCode::Char('f') => {
+            app.mod_page_state.show_filters = !app.mod_page_state.show_filters;
+        }
+        crossterm::event::KeyCode::Char('s') => {
+            app.mod_page_state.sort_by = app.mod_page_state.sort_by.next();
+        }
         crossterm::event::KeyCode::Enter => {
             if !app.mod_page_state.mods.is_empty() {
                 app.install_state.open = true;
@@ -199,21 +205,25 @@ pub fn draw(f: &mut Frame, app: &mut App) {
     let sort_block = Block::default().borders(Borders::ALL).border_style(Style::default().fg(theme.border));
     let sort_inner = sort_block.inner(search_chunks[1]);
     f.render_widget(sort_block, search_chunks[1]);
-    f.render_widget(Paragraph::new(format!("Sort by: {}", app.mod_page_state.sort_by.label())).style(Style::default().fg(theme.fg)), sort_inner);
+    f.render_widget(Paragraph::new(format!("Sort by: {} (s)", app.mod_page_state.sort_by.label())).style(Style::default().fg(theme.fg)), sort_inner);
 
     let filter_block = Block::default().borders(Borders::ALL).border_style(Style::default().fg(theme.border));
     let filter_inner = filter_block.inner(search_chunks[2]);
     f.render_widget(filter_block, search_chunks[2]);
-    f.render_widget(Paragraph::new("Filters").alignment(Alignment::Center).style(Style::default().fg(theme.fg)), filter_inner);
+    f.render_widget(Paragraph::new("Filters (f)").alignment(Alignment::Center).style(Style::default().fg(theme.fg)), filter_inner);
 
     // Filters section
     if app.mod_page_state.show_filters {
+        let filter_block = Block::default().borders(Borders::ALL).border_style(Style::default().fg(theme.border));
+        let filter_inner = filter_block.inner(chunks[1]);
+        f.render_widget(filter_block, chunks[1]);
+        
         let filter_chunks = Layout::vertical([
             Constraint::Length(1),
             Constraint::Length(1),
-        ]).split(chunks[1]);
-        f.render_widget(Paragraph::new("Categories: Adventure, Decoration, Economy, Equipment...").style(Style::default().fg(theme.muted)), filter_chunks[0]);
-        f.render_widget(Paragraph::new("Tags: #port, #horizon, #homestead, #hud, #client-side...").style(Style::default().fg(theme.muted)), filter_chunks[1]);
+        ]).split(filter_inner);
+        f.render_widget(Paragraph::new(" Categories: Adventure, Decoration, Economy, Equipment...").style(Style::default().fg(theme.muted)), filter_chunks[0]);
+        f.render_widget(Paragraph::new(" Tags: #port, #horizon, #homestead, #hud, #client-side...").style(Style::default().fg(theme.muted)), filter_chunks[1]);
     }
 
     // Content
@@ -251,7 +261,7 @@ pub fn draw(f: &mut Frame, app: &mut App) {
     f.render_widget(detail_block, content_chunks[1]);
 
     if let Some(m) = app.mod_page_state.mods.get(app.mod_page_state.selected_mod_index) {
-        let mut text = vec![
+        let text = vec![
             Line::from(Span::styled(m.name.clone(), Style::default().fg(theme.accent).add_modifier(Modifier::BOLD))),
             Line::from(format!("by {}", m.authors.join(", "))),
             Line::from(format!("Downloads: {}", m.downloads)),

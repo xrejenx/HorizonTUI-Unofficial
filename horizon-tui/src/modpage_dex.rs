@@ -1,6 +1,6 @@
 use ratatui::{
     layout::{Alignment, Constraint, Layout, Rect},
-    style::{Color, Modifier, Style},
+    style::{Modifier, Style},
     text::{Line, Span},
     widgets::{Block, Borders, Clear, Paragraph, Wrap},
     Frame,
@@ -46,7 +46,7 @@ pub fn draw(f: &mut Frame, app: &mut App) {
     f.render_widget(block, popup);
 
     if let Some(m) = &app.dex_state.mod_info {
-        let mut text = vec![
+        let text = vec![
             Line::from(Span::styled(m.name.clone(), Style::default().fg(theme.accent).add_modifier(Modifier::BOLD))),
             Line::from(format!("by {}", m.authors.join(", "))),
             Line::from(format!("Downloads: {}", m.downloads)),

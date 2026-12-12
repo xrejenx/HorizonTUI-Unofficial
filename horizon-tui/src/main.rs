@@ -517,15 +517,6 @@ fn run_main_loop(
             AppScreen::Login => login::draw(f, app),
             AppScreen::MainMenu => {
                 mainmenu::draw(f, app);
-                if app.mod_page_state.show {
-                    modpage::draw(f, app);
-                }
-                if app.install_state.open {
-                    installmod::draw(f, app);
-                }
-                if app.dex_state.open {
-                    modpage_dex::draw(f, app);
-                }
             },
             AppScreen::ModPage => {
                 modpage::draw(f, app);
