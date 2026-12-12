@@ -2,6 +2,7 @@
 use ratatui::{
     layout::{Alignment, Constraint, Layout, Rect},
     style::{Color, Modifier, Style},
+    text::Span,
     widgets::{Block, Borders, Clear, List, ListItem, ListState, Paragraph},
     Frame,
 };
@@ -43,7 +44,6 @@ impl Default for BootState {
 
 pub fn draw(f: &mut Frame, state: &BootState) {
     let area = f.area();
-    // Small, fixed-size BIOS popup
     let popup = centered_rect(60, 20, area);
     f.render_widget(Clear, popup);
 
@@ -57,7 +57,7 @@ pub fn draw(f: &mut Frame, state: &BootState) {
     let block = Block::default()
         .borders(Borders::ALL)
         .border_style(Style::default().fg(Color::Cyan))
-        .title(format!("-[ {} ]---", title))
+        .title(Span::styled(format!("-[ {} ]", title), Style::default().fg(Color::Cyan)))
         .title_alignment(Alignment::Left);
         
     let inner = block.inner(popup);
@@ -75,10 +75,10 @@ pub fn draw(f: &mut Frame, state: &BootState) {
 
 fn draw_progress(f: &mut Frame, area: Rect, state: &BootState) {
     let chunks = Layout::vertical([
-        Constraint::Length(3), // spacer
-        Constraint::Length(1), // status
-        Constraint::Length(2), // spacer
-        Constraint::Length(1), // percentage
+        Constraint::Length(3),
+        Constraint::Length(1),
+        Constraint::Length(2),
+        Constraint::Length(1),
         Constraint::Min(0),
     ]).split(area);
 
@@ -103,12 +103,12 @@ fn draw_progress(f: &mut Frame, area: Rect, state: &BootState) {
 
 fn draw_locate(f: &mut Frame, area: Rect, state: &BootState) {
     let chunks = Layout::vertical([
-        Constraint::Length(1), // spacer
-        Constraint::Length(1), // status
-        Constraint::Length(1), // spacer
-        Constraint::Min(5),    // list or input
-        Constraint::Length(1), // spacer
-        Constraint::Length(1), // buttons
+        Constraint::Length(1),
+        Constraint::Length(1),
+        Constraint::Length(1),
+        Constraint::Min(5),
+        Constraint::Length(1),
+        Constraint::Length(1),
     ]).split(area);
 
     let status_text = if state.input_mode { "Enter path to horizon-launcher" } else { "Found launcher(s)" };
@@ -122,15 +122,15 @@ fn draw_locate(f: &mut Frame, area: Rect, state: &BootState) {
     } else {
         let items: Vec<ListItem> = state.found_paths.iter().map(|p| ListItem::new(p.to_string_lossy().to_string())).collect();
         let list = List::new(items).highlight_style(
-            Style::default().fg(Color::White).add_modifier(Modifier::REVERSED)
+            Style::default().fg(Color::Black).bg(Color::Cyan)
         ).highlight_symbol("> ");
         let mut list_state = ListState::default();
         if !state.found_paths.is_empty() { list_state.select(Some(state.selected_path)); }
         f.render_stateful_widget(list, chunks[3], &mut list_state);
     }
 
-    let button_text = if state.input_mode { "[ Done ]" } else { "[ Browse ]  [ Cancel ]" };
-    f.render_widget(Paragraph::new(button_text).alignment(Alignment::Center).style(Style::default().fg(Color::Cyan)), chunks[5]);
+    let button_text = if state.input_mode { "=[ Done ]=" } else { "=[ Browse ]=  =[ Cancel ]=" };
+    f.render_widget(Paragraph::new(button_text).alignment(Alignment::Center).style(Style::default().fg(Color::Black).bg(Color::Cyan)), chunks[5]);
 }
 
 fn centered_rect(px: u16, py: u16, r: Rect) -> Rect {

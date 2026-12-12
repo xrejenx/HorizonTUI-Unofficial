@@ -141,7 +141,13 @@ impl MainMenuState {
                 for line in text.lines().skip(1) {
                     let parts: Vec<&str> = line.split_whitespace().collect();
                     if !parts.is_empty() {
-                        instances.push(Instance { name: parts[0].to_string() });
+                        // Extract just the folder/file name from the path
+                        let path = Path::new(parts[0]);
+                        let name = path.file_name()
+                            .and_then(|s| s.to_str())
+                            .unwrap_or(parts[0])
+                            .to_string();
+                        instances.push(Instance { name });
                     }
                 }
             }
@@ -206,7 +212,6 @@ impl MainMenuState {
 fn load_folder_content(base_dir: &Path, inst_name: Option<&str>, sub_tab: SubTab) -> Vec<String> {
     let mut target_path = base_dir.to_path_buf();
     if let Some(name) = inst_name {
-        // Search common Horizon/Minecraft folder locations
         let home = std::env::var("HOME").unwrap_or_default();
         let appdata = std::env::var("APPDATA").unwrap_or_default();
         
@@ -348,14 +353,13 @@ pub fn draw(f: &mut Frame, app: &mut App) {
     let theme = &app.theme;
     let area = f.area();
 
-    // Full-screen popup with BIOS border
     let popup = centered_rect(85, 85, area);
     f.render_widget(Clear, popup);
 
     let block = Block::default()
         .borders(Borders::ALL)
         .border_style(Style::default().fg(theme.border))
-        .title(Span::styled("-[ Horizon Launcher ]---", Style::default().fg(theme.accent)))
+        .title(Span::styled("-[ Horizon Launcher ]", Style::default().fg(theme.accent)))
         .title_alignment(Alignment::Left);
     
     let inner_area = block.inner(popup);
@@ -379,7 +383,7 @@ pub fn draw(f: &mut Frame, app: &mut App) {
     ]).split(side_inner);
 
     f.render_widget(
-        Paragraph::new("-[ INSTANCES ]---")
+        Paragraph::new("-[ INSTANCES ]")
             .style(Style::default().fg(theme.fg)),
         sidebar_chunks[0],
     );
@@ -399,7 +403,7 @@ pub fn draw(f: &mut Frame, app: &mut App) {
         let instance_items: Vec<ListItem> = app.menu_state.instances.iter().enumerate().map(|(i, inst)| {
             let is_selected = i == app.menu_state.selected_instance;
             let style = if is_selected {
-                Style::default().fg(theme.fg).add_modifier(Modifier::REVERSED)
+                Style::default().fg(theme.accent_text).bg(theme.accent)
             } else {
                 Style::default().fg(theme.fg)
             };
@@ -436,15 +440,15 @@ pub fn draw(f: &mut Frame, app: &mut App) {
     let mut current_x = main_chunks[0].x;
     for tab in Tab::all() {
         let text = if app.menu_state.tab == tab {
-            format!("-[ {} ]-", tab.label())
+            format!("=[ {} ]=", tab.label())
         } else {
             format!("  {}  ", tab.label())
         };
         
         let style = if app.menu_state.tab == tab {
-            Style::default().fg(theme.fg).add_modifier(Modifier::BOLD)
+            Style::default().fg(theme.accent_text).bg(theme.accent).add_modifier(Modifier::BOLD)
         } else {
-            Style::default().fg(theme.muted)
+            Style::default().fg(theme.fg)
         };
         
         let width = text.len() as u16;
@@ -471,13 +475,13 @@ pub fn draw(f: &mut Frame, app: &mut App) {
     // Fake Action Button
     let btn_area = Layout::horizontal([
         Constraint::Min(0),
-        Constraint::Length(20),
+        Constraint::Length(21),
     ]).split(title_chunks[1])[1];
 
     f.render_widget(
-        Paragraph::new(" [ Prepare & play ] ")
+        Paragraph::new("=[ Prepare & play ]=")
             .alignment(Alignment::Center)
-            .style(Style::default().fg(theme.fg).add_modifier(Modifier::REVERSED)),
+            .style(Style::default().fg(theme.accent_text).bg(theme.accent).add_modifier(Modifier::BOLD)),
         Rect { x: btn_area.x, y: btn_area.y + 1, width: btn_area.width, height: 1 }
     );
 
@@ -494,7 +498,7 @@ pub fn draw(f: &mut Frame, app: &mut App) {
         };
         
         let style = if app.menu_state.sub_tab == st {
-            Style::default().fg(theme.accent).add_modifier(Modifier::BOLD)
+            Style::default().fg(theme.accent_text).bg(theme.accent).add_modifier(Modifier::BOLD)
         } else {
             Style::default().fg(theme.muted)
         };
@@ -523,7 +527,7 @@ pub fn draw(f: &mut Frame, app: &mut App) {
         let content_items: Vec<ListItem> = app.menu_state.content_list.iter().enumerate().map(|(i, item)| {
             let is_selected = i == app.menu_state.selected_content;
             let style = if is_selected {
-                Style::default().fg(theme.fg).add_modifier(Modifier::REVERSED)
+                Style::default().fg(theme.accent_text).bg(theme.accent)
             } else {
                 Style::default().fg(theme.fg)
             };

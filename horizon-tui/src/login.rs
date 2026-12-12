@@ -368,14 +368,13 @@ pub fn draw(f: &mut Frame, app: &mut App) {
     let theme = &app.theme;
     let area = f.area();
     
-    // Small BIOS style popup
     let popup = centered_rect(60, 20, area);
     f.render_widget(Clear, popup);
 
     let block = Block::default()
         .borders(Borders::ALL)
         .border_style(Style::default().fg(theme.border))
-        .title(Span::styled("-[ Login ]---", Style::default().fg(theme.accent)))
+        .title(Span::styled("-[ Login ]", Style::default().fg(theme.accent)))
         .title_alignment(Alignment::Left);
     
     let inner = block.inner(popup);
@@ -421,7 +420,7 @@ pub fn draw(f: &mut Frame, app: &mut App) {
             let state = a.authentication.as_ref().map(|x| x.state.as_str()).unwrap_or("unknown");
             let text = format!(" {} {} ({})", star, a.name, state);
             let style = if login.focus == LoginFocus::Accounts && i == login.selected {
-                Style::default().fg(theme.fg).add_modifier(Modifier::REVERSED)
+                Style::default().fg(theme.accent_text).bg(theme.accent)
             } else if a.selected {
                 Style::default().fg(Color::Green)
             } else {
@@ -444,17 +443,19 @@ pub fn draw(f: &mut Frame, app: &mut App) {
         if i >= btn_layout.len() { break; }
         let is_selected = login.focus == LoginFocus::Buttons && login.btn_selected == i;
         
-        // Highlight the text ONLY, without brackets
-        let line = if is_selected {
-            Line::from(Span::styled(
-                b.to_string(),
-                Style::default().fg(theme.fg).add_modifier(Modifier::REVERSED),
-            ))
+        let text = if is_selected {
+            format!("=[ {} ]=", b)
         } else {
-            Line::from(Span::styled(b.to_string(), Style::default().fg(theme.muted)))
+            format!("  {}  ", b)
+        };
+        
+        let style = if is_selected {
+            Style::default().fg(theme.accent_text).bg(theme.accent).add_modifier(Modifier::BOLD)
+        } else {
+            Style::default().fg(theme.fg)
         };
 
-        f.render_widget(Paragraph::new(line).alignment(Alignment::Center), btn_layout[i]);
+        f.render_widget(Paragraph::new(text).alignment(Alignment::Center).style(style), btn_layout[i]);
     }
 
     if !login.status.is_empty() {

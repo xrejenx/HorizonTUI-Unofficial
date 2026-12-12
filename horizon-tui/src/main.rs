@@ -29,6 +29,7 @@ const USER_AGENT: &str = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/
 pub struct Theme {
     pub fg: Color,
     pub accent: Color,
+    pub accent_text: Color,
     pub muted: Color,
     pub border: Color,
 }
@@ -38,6 +39,7 @@ impl Default for Theme {
         Self {
             fg: Color::White,
             accent: Color::Cyan,
+            accent_text: Color::Black,
             muted: Color::DarkGray,
             border: Color::Cyan,
         }
@@ -398,7 +400,14 @@ fn download_launcher(boot: &mut BootState, terminal: &mut DefaultTerminal, app: 
 
     let dest = app.base_dir.clone();
     if tmp_path.extension().and_then(|s| s.to_str()) == Some("gz") {
-        let _ = Command::new("tar").arg("-xf").arg(&tmp_path).arg("-C").arg(&dest).status();
+        let _ = Command::new("tar")
+            .arg("-xf")
+            .arg(&tmp_path)
+            .arg("-C")
+            .arg(&dest)
+            .stdout(std::process::Stdio::null())
+            .stderr(std::process::Stdio::null())
+            .status();
     } else {
         let _ = fs::rename(&tmp_path, &exe_path);
     }
