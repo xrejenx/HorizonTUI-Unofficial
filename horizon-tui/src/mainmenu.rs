@@ -374,13 +374,20 @@ pub fn draw(f: &mut Frame, app: &mut App) {
     ]).split(inner_area);
 
     // ── Sidebar (Instances) ─────────────────────────────────
+    // Draw a continuous top line to connect the sidebar and main area
+    let top_line = Block::default().borders(Borders::TOP).border_style(Style::default().fg(theme.border));
+    f.render_widget(top_line, inner_area);
+
+    // Sidebar (Instances)
     let side_block = Block::default()
-        .borders(Borders::ALL)
-        .border_style(Style::default().fg(theme.border))
-        .title(Span::styled(" INSTANCES ", Style::default().fg(theme.fg)))
-        .title_alignment(Alignment::Left);
+        .borders(Borders::LEFT | Borders::BOTTOM | Borders::RIGHT)
+        .border_style(Style::default().fg(theme.border));
     let side_inner = side_block.inner(chunks[0]);
     f.render_widget(side_block, chunks[0]);
+
+    // Sidebar Title
+    let title_rect = Rect { x: side_inner.x, y: side_inner.y, width: side_inner.width, height: 1 };
+    f.render_widget(Paragraph::new(Span::styled(" INSTANCES ", Style::default().fg(theme.fg))), title_rect);
 
     let sidebar_chunks = Layout::vertical([
         Constraint::Length(1), // Spacer
