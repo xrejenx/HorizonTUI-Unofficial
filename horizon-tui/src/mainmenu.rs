@@ -100,6 +100,9 @@ pub struct MainMenuState {
     pub tab_rects: Vec<Rect>,
     pub sub_tab_rects: Vec<Rect>,
     pub instance_rects: Vec<Rect>,
+    pub mods_btn_rect: Option<Rect>,
+    pub folder_btn_rect: Option<Rect>,
+    pub edit_btn_rect: Option<Rect>,
     pub loading: bool,
     rx: Option<Receiver<RefreshMsg>>,
 }
@@ -116,6 +119,9 @@ impl Default for MainMenuState {
             tab_rects: Vec::new(),
             sub_tab_rects: Vec::new(),
             instance_rects: Vec::new(),
+            mods_btn_rect: None,
+            folder_btn_rect: None,
+            edit_btn_rect: None,
             loading: false,
             rx: None,
         }
@@ -315,6 +321,36 @@ pub fn handle_scroll(app: &mut App, delta: i32) {
 }
 
 pub fn handle_click(app: &mut App, x: u16, y: u16) {
+    if let Some(rect) = app.menu_state.mods_btn_rect {
+        if x >= rect.x && x < rect.x + rect.width && y >= rect.y && y < rect.y + rect.height {
+            app.screen = crate::AppScreen::ModPage;
+            if let Some(p) = app.launcher_path.clone() {
+                app.mod_page_state.start_search(&p, "");
+            }
+            return;
+        }
+    }
+    if let Some(rect) = app.menu_state.folder_btn_rect {
+        if x >= rect.x && x < rect.x + rect.width && y >= rect.y && y < rect.y + rect.height {
+            if let Some(p) = app.launcher_path.clone() {
+                let inst_name = app.menu_state.instances.get(app.menu_state.selected_instance).map(|i| i.name.clone()).unwrap_or_default();
+                let path = app.base_dir.join("instances").join(inst_name);
+                #[cfg(target_os = "linux")]
+                let _ = Command::new("xdg-open").arg(&path).spawn();
+                #[cfg(target_os = "macos")]
+                let _ = Command::new("open").arg(&path).spawn();
+                #[cfg(target_os = "windows")]
+                let _ = Command::new("cmd").args(["/C", "start", &path.to_string_lossy()]).spawn();
+            }
+            return;
+        }
+    }
+    if let Some(rect) = app.menu_state.edit_btn_rect {
+        if x >= rect.x && x < rect.x + rect.width && y >= rect.y && y < rect.y + rect.height {
+            // Edit action
+            return;
+        }
+    }
     for (i, rect) in app.menu_state.tab_rects.iter().enumerate() {
         if x >= rect.x && x < rect.x + rect.width && y >= rect.y && y < rect.y + rect.height {
             let tabs = Tab::all();
@@ -475,6 +511,9 @@ pub fn draw(f: &mut Frame, app: &mut App) {
     let title_chunks = Layout::horizontal([
         Constraint::Min(20),
         Constraint::Length(23), // Prepare & Play Box
+        Constraint::Length(3),  // Mods
+        Constraint::Length(3),  // Open Folder
+        Constraint::Length(3),  // Edit
     ]).split(inner_chunks[0]);
 
     f.render_widget(
@@ -496,6 +535,27 @@ pub fn draw(f: &mut Frame, app: &mut App) {
             .style(Style::default().fg(theme.accent_text).bg(theme.accent).add_modifier(Modifier::BOLD)),
         play_inner
     );
+
+    // Mods Button
+    let mods_block = Block::default().borders(Borders::ALL).border_style(Style::default().fg(theme.border));
+    let mods_inner = mods_block.inner(title_chunks[2]);
+    f.render_widget(mods_block, title_chunks[2]);
+    f.render_widget(Paragraph::new("M").alignment(Alignment::Center).style(Style::default().fg(theme.accent_text).bg(theme.accent)), mods_inner);
+    app.menu_state.mods_btn_rect = Some(title_chunks[2]);
+
+    // Open Folder Button
+    let folder_block = Block::default().borders(Borders::ALL).border_style(Style::default().fg(theme.border));
+    let folder_inner = folder_block.inner(title_chunks[3]);
+    f.render_widget(folder_block, title_chunks[3]);
+    f.render_widget(Paragraph::new("F").alignment(Alignment::Center).style(Style::default().fg(theme.fg)), folder_inner);
+    app.menu_state.folder_btn_rect = Some(title_chunks[3]);
+
+    // Edit Button
+    let edit_block = Block::default().borders(Borders::ALL).border_style(Style::default().fg(theme.border));
+    let edit_inner = edit_block.inner(title_chunks[4]);
+    f.render_widget(edit_block, title_chunks[4]);
+    f.render_widget(Paragraph::new("E").alignment(Alignment::Center).style(Style::default().fg(theme.fg)), edit_inner);
+    app.menu_state.edit_btn_rect = Some(title_chunks[4]);
 
     // 3. Sub Tabs
     let sub_tab_block = Block::default().borders(Borders::BOTTOM).border_style(Style::default().fg(theme.border));

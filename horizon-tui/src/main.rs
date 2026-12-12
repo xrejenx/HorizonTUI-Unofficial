@@ -1,6 +1,9 @@
 // src/main.rs
 mod login;
 mod mainmenu;
+mod modpage;
+mod installmod;
+mod modpage_dex;
 mod tui;
 
 use crossterm::{
@@ -55,6 +58,8 @@ impl Default for Theme {
 pub enum AppScreen {
     Login,
     MainMenu,
+    ModPage,
+    ModPageDex,
 }
 
 pub struct App {
@@ -62,6 +67,9 @@ pub struct App {
     pub launcher_path: Option<PathBuf>,
     pub login_state: login::LoginState,
     pub menu_state: mainmenu::MainMenuState,
+    pub mod_page_state: modpage::ModPageState,
+    pub install_state: installmod::InstallState,
+    pub dex_state: modpage_dex::DexState,
     pub base_dir: PathBuf,
     pub zip_dir: PathBuf,
     pub log_dir: PathBuf,
@@ -114,6 +122,9 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             launcher_path: None,
             login_state: login::LoginState::default(),
             menu_state: mainmenu::MainMenuState::default(),
+            mod_page_state: modpage::ModPageState::default(),
+            install_state: installmod::InstallState::default(),
+            dex_state: modpage_dex::DexState::default(),
             base_dir,
             zip_dir,
             log_dir,
@@ -505,6 +516,13 @@ fn run_main_loop(
         terminal.draw(|f| match app.screen {
             AppScreen::Login => login::draw(f, app),
             AppScreen::MainMenu => mainmenu::draw(f, app),
+            AppScreen::ModPage => {
+                modpage::draw(f, app);
+                if app.install_state.open {
+                    installmod::draw(f, app);
+                }
+            },
+            AppScreen::ModPageDex => modpage_dex::draw(f, app),
         })?;
 
         if !event::poll(Duration::from_millis(100))? { continue; }
@@ -566,6 +584,16 @@ fn run_main_loop(
                     AppScreen::MainMenu => {
                         mainmenu::handle_key(app, k.code);
                     }
+                    AppScreen::ModPage => {
+                        if app.install_state.open {
+                            installmod::handle_key(app, k.code);
+                        } else {
+                            modpage::handle_key(app, k.code);
+                        }
+                    }
+                    AppScreen::ModPageDex => {
+                        modpage_dex::handle_key(app, k.code);
+                    }
                 }
             }
             Event::Mouse(m) => match m.kind {
@@ -581,8 +609,10 @@ fn run_main_loop(
                     let launcher = app.launcher_path.clone().unwrap_or_default();
                     if app.screen == AppScreen::Login {
                         app.login_state.handle_click(m.column, m.row, &launcher, &app.log_dir);
-                    } else {
+                    } else if app.screen == AppScreen::MainMenu {
                         mainmenu::handle_click(app, m.column, m.row);
+                    } else if app.screen == AppScreen::ModPage {
+                        modpage::handle_click(app, m.column, m.row);
                     }
                 }
                 _ => {}
