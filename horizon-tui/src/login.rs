@@ -151,7 +151,7 @@ impl LoginState {
         if self.focus == LoginFocus::Buttons && self.btn_selected + 1 < self.buttons.len() { self.btn_selected += 1; }
     }
 
-    pub fn trigger_button(&mut self, launcher: &Path, log_dir: &Path, session_log: Option<&mut fs::File>) {
+    pub fn trigger_button(&mut self, launcher: &Path, log_dir: &Path, session_log: &mut Option<fs::File>) {
         match self.buttons[self.btn_selected] {
             "Login" | "Switch" => {
                 let _ = self.start_sign_in(launcher, log_dir, session_log);
@@ -182,10 +182,10 @@ impl LoginState {
         }
     }
 
-    pub fn refresh(&mut self, launcher: &Path, _log_dir: &Path, session_log: Option<&mut fs::File>) {
+    pub fn refresh(&mut self, launcher: &Path, _log_dir: &Path, session_log: &mut Option<fs::File>) {
         let out = Command::new(launcher).args(["account", "list", "--json"]).output();
         if let Ok(o) = &out {
-            if let Some(log) = session_log.as_deref_mut() {
+            if let Some(log) = session_log.as_mut() {
                 let _ = writeln!(log, "=== CMD: account list ===");
                 let _ = writeln!(log, "STATUS: {:?}", o.status);
                 let _ = writeln!(log, "--- STDOUT ---");
@@ -216,7 +216,7 @@ impl LoginState {
         }
     }
 
-    pub fn start_sign_in(&mut self, launcher: &Path, _log_dir: &Path, session_log: Option<&mut fs::File>) -> Result<(), String> {
+    pub fn start_sign_in(&mut self, launcher: &Path, _log_dir: &Path, session_log: &mut Option<fs::File>) -> Result<(), String> {
         if self.is_signing_in() { return Ok(()); }
         let mut child: Child = Command::new(launcher)
             .args(["account", "sign-in"])
@@ -229,7 +229,8 @@ impl LoginState {
         let stderr = child.stderr.take().ok_or("no stderr")?;
         let (tx, rx) = mpsc::channel::<SignInEvent>();
 
-        let log_out = session_log.and_then(|f| f.try_clone().ok())
+        // Try to clone the file to pass into the threads
+        let log_out = session_log.as_ref().and_then(|f| f.try_clone().ok())
             .map(|f| std::sync::Arc::new(std::sync::Mutex::new(f)));
         let log_err = log_out.clone();
 
@@ -295,12 +296,12 @@ impl LoginState {
         finished
     }
 
-    pub fn finish_sign_in(&mut self, launcher: &Path, log_dir: &Path, session_log: Option<&mut fs::File>) {
+    pub fn finish_sign_in(&mut self, launcher: &Path, log_dir: &Path, session_log: &mut Option<fs::File>) {
         self.sign_in = SignInState::Idle;
         self.refresh(launcher, log_dir, session_log);
     }
 
-    pub fn select_account(&mut self, launcher: &Path, name: &str, log_dir: &Path, mut session_log: Option<&mut fs::File>) -> Result<(), String> {
+    pub fn select_account(&mut self, launcher: &Path, name: &str, log_dir: &Path, session_log: &mut Option<fs::File>) -> Result<(), String> {
         let out = Command::new(launcher).args(["account", "select", name]).output().map_err(|e| e.to_string())?;
         
         if let Some(log) = session_log.as_mut() {

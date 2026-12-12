@@ -419,13 +419,13 @@ fn run_main_loop(
     app: &mut App,
 ) -> Result<(), Box<dyn std::error::Error>> {
     if let Some(p) = app.launcher_path.clone() {
-        app.login_state.refresh(&p, &app.log_dir, app.session_log.as_mut());
+        app.login_state.refresh(&p, &app.log_dir, &mut app.session_log);
     }
 
     loop {
         if app.login_state.poll_sign_in() {
             if let Some(p) = app.launcher_path.clone() {
-                app.login_state.finish_sign_in(&p, &app.log_dir, app.session_log.as_mut());
+                app.login_state.finish_sign_in(&p, &app.log_dir, &mut app.session_log);
             }
         }
 
@@ -460,10 +460,10 @@ fn run_main_loop(
                     KeyCode::Left => app.login_state.move_left(),
 
                     KeyCode::Char('l') | KeyCode::Char('L') => {
-                        let _ = app.login_state.start_sign_in(&launcher, &log_dir, app.session_log.as_mut());
+                        let _ = app.login_state.start_sign_in(&launcher, &log_dir, &mut app.session_log);
                     }
                     KeyCode::Char('s') | KeyCode::Char('S') => {
-                        let _ = app.login_state.start_sign_in(&launcher, &log_dir, app.session_log.as_mut());
+                        let _ = app.login_state.start_sign_in(&launcher, &log_dir, &mut app.session_log);
                     }
                     KeyCode::Char('c') | KeyCode::Char('C') => {
                         if app.login_state.is_logged_in() {
@@ -474,17 +474,17 @@ fn run_main_loop(
                         match app.login_state.focus {
                             login::LoginFocus::Accounts => {
                                 if app.login_state.accounts.is_empty() {
-                                    let _ = app.login_state.start_sign_in(&launcher, &log_dir, app.session_log.as_mut());
+                                    let _ = app.login_state.start_sign_in(&launcher, &log_dir, &mut app.session_log);
                                 } else {
                                     let name = app.login_state.accounts[app.login_state.selected].name.clone();
-                                    match app.login_state.select_account(&launcher, &name, &log_dir, app.session_log.as_mut()) {
+                                    match app.login_state.select_account(&launcher, &name, &log_dir, &mut app.session_log) {
                                         Ok(()) => app.login_state.status = format!("Switched to {}", name),
                                         Err(e) => app.login_state.status = format!("Failed: {}", e),
                                     }
                                 }
                             }
                             login::LoginFocus::Buttons => {
-                                app.login_state.trigger_button(&launcher, &log_dir, app.session_log.as_mut());
+                                app.login_state.trigger_button(&launcher, &log_dir, &mut app.session_log);
                             }
                         }
                     }
