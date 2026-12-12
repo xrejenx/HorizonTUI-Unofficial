@@ -7,7 +7,7 @@ use ratatui::{
     Frame,
 };
 use serde::Deserialize;
-use std::io::{BufRead, BufReader};
+use std::io::{BufRead, BufReader, Write};
 use std::path::Path;
 use std::process::{Child, Command, Stdio};
 use std::sync::mpsc::{self, Receiver};
@@ -146,10 +146,10 @@ impl LoginState {
         if self.focus == LoginFocus::Buttons && self.btn_selected + 1 < self.buttons.len() { self.btn_selected += 1; }
     }
 
-    pub fn trigger_button(&mut self, launcher: &Path, base: &Path) {
+    pub fn trigger_button(&mut self, launcher: &Path, log_dir: &Path) {
         match self.buttons[self.btn_selected] {
             "Login" | "Switch" => {
-                let _ = self.start_sign_in(launcher, base);
+                let _ = self.start_sign_in(launcher, log_dir);
             }
             "Continue" => {
                 if self.is_logged_in() { self.status = "Proceeding to main menu…".into(); }
@@ -161,7 +161,7 @@ impl LoginState {
         }
     }
 
-    pub fn handle_click(&mut self, x: u16, y: u16, _launcher: &Path, _base: &Path) {
+    pub fn handle_click(&mut self, x: u16, y: u16, _launcher: &Path, _log_dir: &Path) {
         // Handle URL Click
         if let Some(rect) = self.url_rect {
             if x >= rect.x && x < rect.x + rect.width && y >= rect.y && y < rect.y + rect.height {
@@ -178,11 +178,21 @@ impl LoginState {
         }
     }
 
-    pub fn refresh(&mut self, launcher: &Path, base: &Path) {
+    pub fn refresh(&mut self, launcher: &Path, log_dir: &Path) {
         let out = Command::new(launcher).args(["account", "list", "--json"]).output();
         match out {
             Ok(o) => {
-                crate::log_cmd(base, "account list", &o);
+                // Log this command
+                let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_secs();
+                let log_path = log_dir.join(format!("list-{}.txt", now));
+                let mut content = String::new();
+                content.push_str(&format!("CMD: account list\nSTATUS: {:?}\n", o.status));
+                content.push_str("--- STDOUT ---\n");
+                content.push_str(&String::from_utf8_lossy(&o.stdout));
+                content.push_str("\n--- STDERR ---\n");
+                content.push_str(&String::from_utf8_lossy(&o.stderr));
+                let _ = std::fs::write(log_path, content);
+
                 let txt = String::from_utf8_lossy(&o.stdout).to_string();
                 let stripped = strip_json_prefix(&txt);
                 match serde_json::from_str::<AccountListResponse>(stripped) {
@@ -208,7 +218,7 @@ impl LoginState {
         }
     }
 
-    pub fn start_sign_in(&mut self, launcher: &Path, _base: &Path) -> Result<(), String> {
+    pub fn start_sign_in(&mut self, launcher: &Path, log_dir: &Path) -> Result<(), String> {
         if self.is_signing_in() { return Ok(()); }
         let mut child: Child = Command::new(launcher)
             .args(["account", "sign-in"])
@@ -221,16 +231,31 @@ impl LoginState {
         let stderr = child.stderr.take().ok_or("no stderr")?;
         let (tx, rx) = mpsc::channel::<SignInEvent>();
 
+        let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_secs();
+        let log_path = log_dir.join(format!("sign-in-{}.txt", now));
+        // Open log file and wrap in Arc<Mutex> so both threads can write to it
+        let log_file = std::sync::Arc::new(std::sync::Mutex::new(
+            std::fs::File::create(&log_path).unwrap_or_else(|_| std::fs::File::create("/dev/null").unwrap())
+        ));
+
+        let log_out = std::sync::Arc::clone(&log_file);
         let tx_out = tx.clone();
         thread::spawn(move || {
             for line in BufReader::new(stdout).lines().flatten() {
+                if let Ok(mut f) = log_out.lock() {
+                    let _ = writeln!(f, "{}", line);
+                }
                 let _ = tx_out.send(SignInEvent::Line(line));
             }
         });
 
+        let log_err = std::sync::Arc::clone(&log_file);
         let tx_err = tx.clone();
         thread::spawn(move || {
             for line in BufReader::new(stderr).lines().flatten() {
+                if let Ok(mut f) = log_err.lock() {
+                    let _ = writeln!(f, "[ERR] {}", line);
+                }
                 let _ = tx_err.send(SignInEvent::Line(line));
             }
         });
@@ -267,16 +292,26 @@ impl LoginState {
         finished
     }
 
-    pub fn finish_sign_in(&mut self, launcher: &Path, base: &Path) {
+    pub fn finish_sign_in(&mut self, launcher: &Path, log_dir: &Path) {
         self.sign_in = SignInState::Idle;
-        self.refresh(launcher, base);
+        self.refresh(launcher, log_dir);
     }
 
-    pub fn select_account(&mut self, launcher: &Path, name: &str, base: &Path) -> Result<(), String> {
+    pub fn select_account(&mut self, launcher: &Path, name: &str, log_dir: &Path) -> Result<(), String> {
         let out = Command::new(launcher).args(["account", "select", name]).output().map_err(|e| e.to_string())?;
-        crate::log_cmd(base, "account select", &out);
+        
+        let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_secs();
+        let log_path = log_dir.join(format!("select-{}.txt", now));
+        let mut content = String::new();
+        content.push_str(&format!("CMD: account select {}\nSTATUS: {:?}\n", name, out.status));
+        content.push_str("--- STDOUT ---\n");
+        content.push_str(&String::from_utf8_lossy(&out.stdout));
+        content.push_str("\n--- STDERR ---\n");
+        content.push_str(&String::from_utf8_lossy(&out.stderr));
+        let _ = std::fs::write(log_path, content);
+
         if out.status.success() {
-            self.refresh(launcher, base);
+            self.refresh(launcher, log_dir);
             Ok(())
         } else {
             Err(String::from_utf8_lossy(&out.stderr).trim().to_string())
@@ -410,7 +445,7 @@ fn draw_signing_in(f: &mut Frame, area: Rect, login: &mut LoginState) {
     // Save rect for clicking
     let url_rect = Rect {
         x: area.x,
-        y: area.y + 6, // rough estimation based on lines below
+        y: area.y + 6,
         width: area.width,
         height: 1,
     };

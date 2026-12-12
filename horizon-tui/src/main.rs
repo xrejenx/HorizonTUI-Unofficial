@@ -19,7 +19,7 @@ use tui::{BootPhase, BootState};
 
 const TUI_REPO: &str = "xrejenx/HorizonTUI-Unofficial";
 const TUI_VERSION_FILE: &str = ".version.txt";
-const USER_AGENT: &str = "horizon-tui/1.0";
+const USER_AGENT: &str = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36";
 
 // ─────────────────────────────────────────────────────────────
 // App
@@ -27,7 +27,7 @@ const USER_AGENT: &str = "horizon-tui/1.0";
 #[derive(PartialEq, Clone, Copy)]
 pub enum AppScreen {
     Login,
-    MainMenu, // future
+    MainMenu,
 }
 
 pub struct App {
@@ -35,6 +35,8 @@ pub struct App {
     pub launcher_path: Option<PathBuf>,
     pub login_state: login::LoginState,
     pub base_dir: PathBuf,
+    pub zip_dir: PathBuf,
+    pub log_dir: PathBuf,
 }
 
 // ─────────────────────────────────────────────────────────────
@@ -44,51 +46,46 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     let mut terminal = ratatui::init();
     let _ = execute!(stdout(), EnableMouseCapture);
 
-    // Setup directories (EXE_DIR, ZIP, Log)
-    let exe_dir = std::env::current_exe()
-        .ok()
-        .and_then(|p| p.parent().map(|p| p.to_path_buf()))
-        .unwrap_or_else(|| PathBuf::from("."));
-    
-    let _ = fs::create_dir_all(exe_dir.join("ZIP"));
-    let _ = fs::create_dir_all(exe_dir.join("Log"));
+    // Wrap the whole app in a closure so we can always catch errors and clean up the screen
+    let res = (|| -> Result<(), Box<dyn std::error::Error>> {
+        let exe_dir = std::env::current_exe()
+            .ok()
+            .and_then(|p| p.parent().map(|p| p.to_path_buf()))
+            .unwrap_or_else(|| PathBuf::from("."));
+        
+        // User requested structure: xREJENx/TUI/ZIP and xREJENx/TUI/LOG
+        let base_dir = exe_dir.join("xREJENx").join("TUI");
+        let zip_dir = base_dir.join("ZIP");
+        let log_dir = base_dir.join("LOG");
+        
+        let _ = fs::create_dir_all(&zip_dir);
+        let _ = fs::create_dir_all(&log_dir);
 
-    let mut app = App {
-        screen: AppScreen::Login,
-        launcher_path: None,
-        login_state: login::LoginState::default(),
-        base_dir: exe_dir,
-    };
+        let mut app = App {
+            screen: AppScreen::Login,
+            launcher_path: None,
+            login_state: login::LoginState::default(),
+            base_dir,
+            zip_dir,
+            log_dir,
+        };
 
-    let res = run_boot(&mut terminal, &mut app);
+        run_boot(&mut terminal, &mut app)?;
 
-    if res.is_ok() && app.launcher_path.is_some() {
-        app.screen = AppScreen::Login;
-        run_main_loop(&mut terminal, &mut app)?;
-    }
+        if app.launcher_path.is_some() {
+            app.screen = AppScreen::Login;
+            run_main_loop(&mut terminal, &mut app)?;
+        }
+        Ok(())
+    })();
 
+    // UI Cleanup: Restore terminal and clear screen completely
     let _ = execute!(stdout(), DisableMouseCapture);
     ratatui::restore();
+    let _ = execute!(stdout(), crossterm::terminal::Clear(crossterm::terminal::ClearType::All));
+    let _ = execute!(stdout(), crossterm::cursor::MoveTo(0, 0));
+    
     res
-}
-
-// ─────────────────────────────────────────────────────────────
-// Logging Helper
-// ─────────────────────────────────────────────────────────────
-pub fn log_cmd(base_dir: &Path, cmd_name: &str, output: &std::process::Output) {
-    let now = SystemTime::now().duration_since(SystemTime::UNIX_EPOCH).unwrap().as_secs();
-    let filename = format!("{}-{}.txt", cmd_name, now);
-    let path = base_dir.join("Log").join(filename);
-    
-    let mut content = String::new();
-    content.push_str(&format!("CMD: {}\n", cmd_name));
-    content.push_str(&format!("STATUS: {:?}\n", output.status));
-    content.push_str("--- STDOUT ---\n");
-    content.push_str(&String::from_utf8_lossy(&output.stdout));
-    content.push_str("\n--- STDERR ---\n");
-    content.push_str(&String::from_utf8_lossy(&output.stderr));
-    
-    let _ = fs::write(path, content);
 }
 
 // ─────────────────────────────────────────────────────────────
@@ -302,14 +299,30 @@ fn download_launcher(boot: &mut BootState, terminal: &mut DefaultTerminal, app: 
     terminal.draw(|f| tui::draw(f, boot)).ok();
 
     let url = "https://playhorizon.dev/download/";
-    let resp = ureq::get(url).set("User-Agent", USER_AGENT).call().map_err(|e| format!("HTTP {}", e))?;
+    let resp = match ureq::get(url).set("User-Agent", USER_AGENT).call() {
+        Ok(r) => r,
+        Err(e) => {
+            boot.status = format!("Download failed: {}", e);
+            terminal.draw(|f| tui::draw(f, boot)).ok();
+            std::thread::sleep(Duration::from_secs(3));
+            return Err(format!("HTTP error: {}", e));
+        }
+    };
     
     let total: u64 = resp.header("Content-Length").and_then(|s| s.parse().ok()).unwrap_or(0);
     let mut reader = resp.into_reader();
     
-    // Save to ZIP folder
-    let tmp_path = app.base_dir.join("ZIP").join("launcher_download");
-    let mut f = fs::File::create(&tmp_path).map_err(|e| format!("create: {}", e))?;
+    // Save to ZIP folder as requested
+    let tmp_path = app.zip_dir.join("launcher_download");
+    let mut f = match fs::File::create(&tmp_path) {
+        Ok(file) => file,
+        Err(e) => {
+            boot.status = format!("Create file failed: {}", e);
+            terminal.draw(|f| tui::draw(f, boot)).ok();
+            std::thread::sleep(Duration::from_secs(3));
+            return Err(format!("Create error: {}", e));
+        }
+    };
     
     let mut buf = [0u8; 16 * 1024];
     let mut done = 0u64;
@@ -332,16 +345,25 @@ fn download_launcher(boot: &mut BootState, terminal: &mut DefaultTerminal, app: 
             }
         }
     }
+    drop(f); // Close file so we can read magic bytes
     
-    boot.status = "Extracting…".into();
-    boot.progress = 100.0;
-    terminal.draw(|f| tui::draw(f, boot)).ok();
-
     // Detect file type & extract
     let mut magic = [0u8; 4];
     if let Ok(mut file) = fs::File::open(&tmp_path) {
         let _ = file.read_exact(&mut magic);
     }
+
+    // Check if server returned HTML instead of a binary file
+    if magic.starts_with(b"<") {
+        boot.status = "Download failed: Received HTML instead of file. URL may be invalid.".into();
+        terminal.draw(|f| tui::draw(f, boot)).ok();
+        std::thread::sleep(Duration::from_secs(3));
+        return Err("Download failed: HTML response".into());
+    }
+    
+    boot.status = "Extracting…".into();
+    boot.progress = 100.0;
+    terminal.draw(|f| tui::draw(f, boot)).ok();
 
     let dest = app.base_dir.clone();
     
@@ -391,13 +413,13 @@ fn run_main_loop(
     app: &mut App,
 ) -> Result<(), Box<dyn std::error::Error>> {
     if let Some(p) = app.launcher_path.clone() {
-        app.login_state.refresh(&p, &app.base_dir);
+        app.login_state.refresh(&p, &app.log_dir);
     }
 
     loop {
         if app.login_state.poll_sign_in() {
             if let Some(p) = app.launcher_path.clone() {
-                app.login_state.finish_sign_in(&p, &app.base_dir);
+                app.login_state.finish_sign_in(&p, &app.log_dir);
             }
         }
 
@@ -419,6 +441,7 @@ fn run_main_loop(
                     Some(p) => p,
                     None => return Ok(()),
                 };
+                let log_dir = app.log_dir.clone();
 
                 match k.code {
                     KeyCode::Char('q') | KeyCode::Esc => return Ok(()),
@@ -431,10 +454,10 @@ fn run_main_loop(
                     KeyCode::Left => app.login_state.move_left(),
 
                     KeyCode::Char('l') | KeyCode::Char('L') => {
-                        let _ = app.login_state.start_sign_in(&launcher, &app.base_dir);
+                        let _ = app.login_state.start_sign_in(&launcher, &log_dir);
                     }
                     KeyCode::Char('s') | KeyCode::Char('S') => {
-                        let _ = app.login_state.start_sign_in(&launcher, &app.base_dir);
+                        let _ = app.login_state.start_sign_in(&launcher, &log_dir);
                     }
                     KeyCode::Char('c') | KeyCode::Char('C') => {
                         if app.login_state.is_logged_in() {
@@ -445,17 +468,17 @@ fn run_main_loop(
                         match app.login_state.focus {
                             login::LoginFocus::Accounts => {
                                 if app.login_state.accounts.is_empty() {
-                                    let _ = app.login_state.start_sign_in(&launcher, &app.base_dir);
+                                    let _ = app.login_state.start_sign_in(&launcher, &log_dir);
                                 } else {
                                     let name = app.login_state.accounts[app.login_state.selected].name.clone();
-                                    match app.login_state.select_account(&launcher, &name, &app.base_dir) {
+                                    match app.login_state.select_account(&launcher, &name, &log_dir) {
                                         Ok(()) => app.login_state.status = format!("Switched to {}", name),
                                         Err(e) => app.login_state.status = format!("Failed: {}", e),
                                     }
                                 }
                             }
                             login::LoginFocus::Buttons => {
-                                app.login_state.trigger_button(&launcher, &app.base_dir);
+                                app.login_state.trigger_button(&launcher, &log_dir);
                             }
                         }
                     }
@@ -467,7 +490,7 @@ fn run_main_loop(
                 MouseEventKind::ScrollUp => app.login_state.move_up(),
                 MouseEventKind::Down(crossterm::event::MouseButton::Left) => {
                     let launcher = app.launcher_path.clone().unwrap_or_default();
-                    app.login_state.handle_click(m.column, m.row, &launcher, &app.base_dir);
+                    app.login_state.handle_click(m.column, m.row, &launcher, &app.log_dir);
                 }
                 _ => {}
             },
@@ -485,7 +508,7 @@ fn search_launchers(base: PathBuf) -> Vec<PathBuf> {
 
     let home = std::env::var("HOME").unwrap_or_default();
     
-    // Check EXE dir first
+    // Check EXE dir first (xREJENx/TUI/)
     push(base.join("horizon-launcher"), &mut out, &mut seen);
 
     let cfg = PathBuf::from(&home).join(".config/horizon-cli/path.conf");
