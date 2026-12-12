@@ -272,9 +272,15 @@ pub fn handle_key(app: &mut App, key: KeyCode) {
         KeyCode::Tab => {
             let all = Tab::all();
             let idx = all.iter().position(|t| *t == app.menu_state.tab).unwrap_or(0);
-            app.menu_state.tab = all[(idx + 1) % all.len()];
-            if app.menu_state.tab == Tab::Mods {
-                app.menu_state.sub_tab = SubTab::Mods;
+            let next = all[(idx + 1) % all.len()];
+            if next == Tab::Mods {
+                app.mod_page_state.show = true;
+                if let Some(p) = app.launcher_path.clone() {
+                    app.mod_page_state.start_search(&p, "");
+                }
+                app.menu_state.tab = Tab::Home;
+            } else {
+                app.menu_state.tab = next;
             }
         }
         KeyCode::Char('[') => {
@@ -380,13 +386,14 @@ pub fn handle_click(app: &mut App, x: u16, y: u16) {
         if x >= rect.x && x < rect.x + rect.width && y >= rect.y && y < rect.y + rect.height {
             let tabs = Tab::all();
             if i < tabs.len() { 
-                app.menu_state.tab = tabs[i]; 
-                if app.menu_state.tab == Tab::Mods {
-                    app.menu_state.tab = Tab::Home;
-                    app.menu_state.sub_tab = SubTab::Mods;
+                if tabs[i] == Tab::Mods {
+                    app.mod_page_state.show = true;
                     if let Some(p) = app.launcher_path.clone() {
-                        app.menu_state.load_sub_tab(&p, &app.base_dir);
+                        app.mod_page_state.start_search(&p, "");
                     }
+                    app.menu_state.tab = Tab::Home;
+                } else {
+                    app.menu_state.tab = tabs[i]; 
                 }
             }
             return;

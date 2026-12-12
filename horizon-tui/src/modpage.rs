@@ -186,7 +186,7 @@ pub fn draw(f: &mut Frame, app: &mut App) {
 
     let chunks = Layout::vertical([
         Constraint::Length(3), // Search & Sort
-        Constraint::Length(if app.mod_page_state.show_filters { 6 } else { 0 }), // Filters
+        Constraint::Length(if app.mod_page_state.show_filters { 7 } else { 0 }), // Filters
         Constraint::Min(0),    // Content
     ]).split(inner_area);
 
@@ -219,11 +219,13 @@ pub fn draw(f: &mut Frame, app: &mut App) {
         f.render_widget(filter_block, chunks[1]);
         
         let filter_chunks = Layout::vertical([
-            Constraint::Length(1),
+            Constraint::Length(2),
+            Constraint::Length(2),
             Constraint::Length(1),
         ]).split(filter_inner);
-        f.render_widget(Paragraph::new(" Categories: Adventure, Decoration, Economy, Equipment...").style(Style::default().fg(theme.muted)), filter_chunks[0]);
+        f.render_widget(Paragraph::new(" Categories: Adventure, Decoration, Economy, Equipment").style(Style::default().fg(theme.muted)), filter_chunks[0]);
         f.render_widget(Paragraph::new(" Tags: #port, #horizon, #homestead, #hud, #client-side...").style(Style::default().fg(theme.muted)), filter_chunks[1]);
+        f.render_widget(Paragraph::new(" Tags: #building, #storage, #blocks, #energy, #machines, #automation").style(Style::default().fg(theme.muted)), filter_chunks[2]);
     }
 
     // Content
