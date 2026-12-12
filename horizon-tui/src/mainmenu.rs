@@ -141,7 +141,6 @@ impl MainMenuState {
                 for line in text.lines().skip(1) {
                     let parts: Vec<&str> = line.split_whitespace().collect();
                     if !parts.is_empty() {
-                        // Extract just the folder/file name from the path
                         let path = Path::new(parts[0]);
                         let name = path.file_name()
                             .and_then(|s| s.to_str())
@@ -383,7 +382,7 @@ pub fn draw(f: &mut Frame, app: &mut App) {
     ]).split(side_inner);
 
     f.render_widget(
-        Paragraph::new("-[ INSTANCES ]")
+        Paragraph::new(" INSTANCES ")
             .style(Style::default().fg(theme.fg)),
         sidebar_chunks[0],
     );
@@ -440,7 +439,7 @@ pub fn draw(f: &mut Frame, app: &mut App) {
     let mut current_x = main_chunks[0].x;
     for tab in Tab::all() {
         let text = if app.menu_state.tab == tab {
-            format!("=[ {} ]=", tab.label())
+            format!(" {} ", tab.label())
         } else {
             format!("  {}  ", tab.label())
         };
@@ -479,7 +478,7 @@ pub fn draw(f: &mut Frame, app: &mut App) {
     ]).split(title_chunks[1])[1];
 
     f.render_widget(
-        Paragraph::new("=[ Prepare & play ]=")
+        Paragraph::new("  Prepare & play  ")
             .alignment(Alignment::Center)
             .style(Style::default().fg(theme.accent_text).bg(theme.accent).add_modifier(Modifier::BOLD)),
         Rect { x: btn_area.x, y: btn_area.y + 1, width: btn_area.width, height: 1 }
@@ -492,7 +491,7 @@ pub fn draw(f: &mut Frame, app: &mut App) {
     let mut curr_sub_x = main_chunks[2].x;
     for st in SubTab::all() {
         let text = if app.menu_state.sub_tab == st {
-            format!("=[ {} ]=", st.label())
+            format!(" {} ", st.label())
         } else {
             format!("  {}  ", st.label())
         };

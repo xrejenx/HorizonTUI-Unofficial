@@ -1,7 +1,7 @@
 // src/tui.rs
 use ratatui::{
     layout::{Alignment, Constraint, Layout, Rect},
-    style::{Color, Modifier, Style},
+    style::{Color, Style},
     text::Span,
     widgets::{Block, Borders, Clear, List, ListItem, ListState, Paragraph},
     Frame,
@@ -95,7 +95,7 @@ fn draw_progress(f: &mut Frame, area: Rect, state: &BootState) {
     if let Some((curr, total)) = state.bytes {
         let text = format!("({} / {} bytes)", curr, total);
         f.render_widget(
-            Paragraph::new(text).alignment(Alignment::Center).style(Style::default().fg(Color::DarkGray)),
+            Paragraph::new(text).alignment(Alignment::Center).style(Style::default().fg(Color::Gray)),
             chunks[4]
         );
     }
@@ -115,7 +115,7 @@ fn draw_locate(f: &mut Frame, area: Rect, state: &BootState) {
     f.render_widget(Paragraph::new(status_text).alignment(Alignment::Center).style(Style::default().fg(Color::White)), chunks[1]);
 
     if state.input_mode {
-        let input_block = Block::default().borders(Borders::ALL).border_style(Style::default().fg(Color::DarkGray));
+        let input_block = Block::default().borders(Borders::ALL).border_style(Style::default().fg(Color::Gray));
         let input_inner = input_block.inner(chunks[3]);
         f.render_widget(input_block, chunks[3]);
         f.render_widget(Paragraph::new(state.input_buffer.clone()).style(Style::default().fg(Color::White)), input_inner);
@@ -129,7 +129,7 @@ fn draw_locate(f: &mut Frame, area: Rect, state: &BootState) {
         f.render_stateful_widget(list, chunks[3], &mut list_state);
     }
 
-    let button_text = if state.input_mode { "=[ Done ]=" } else { "=[ Browse ]=  =[ Cancel ]=" };
+    let button_text = if state.input_mode { "  Done  " } else { "  Browse    Cancel  " };
     f.render_widget(Paragraph::new(button_text).alignment(Alignment::Center).style(Style::default().fg(Color::Black).bg(Color::Cyan)), chunks[5]);
 }
 

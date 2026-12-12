@@ -24,9 +24,10 @@ const TUI_VERSION_FILE: &str = ".version.txt";
 const USER_AGENT: &str = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36";
 
 // ─────────────────────────────────────────────────────────────
-// Theme Configuration (Classic BIOS / DOS TUI Palette)
+// Theme Configuration (Classic BIOS Palette)
 // ─────────────────────────────────────────────────────────────
 pub struct Theme {
+    pub bg: Color,
     pub fg: Color,
     pub accent: Color,
     pub accent_text: Color,
@@ -37,10 +38,11 @@ pub struct Theme {
 impl Default for Theme {
     fn default() -> Self {
         Self {
+            bg: Color::Rgb(0, 0, 170),      // Classic BIOS Blue
             fg: Color::White,
-            accent: Color::Cyan,
-            accent_text: Color::Black,
-            muted: Color::DarkGray,
+            accent: Color::Cyan,            // Highlight block
+            accent_text: Color::Black,      // Text inside highlight
+            muted: Color::Gray,
             border: Color::Cyan,
         }
     }

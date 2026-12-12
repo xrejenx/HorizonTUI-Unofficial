@@ -436,19 +436,14 @@ pub fn draw(f: &mut Frame, app: &mut App) {
     }
 
     let btn_layout = Layout::horizontal([
-        Constraint::Length(10), Constraint::Length(10), Constraint::Length(10), Constraint::Min(0)
+        Constraint::Length(12), Constraint::Length(12), Constraint::Length(12), Constraint::Min(0)
     ]).split(chunks[5]);
 
     for (i, &b) in login.buttons.iter().enumerate() {
         if i >= btn_layout.len() { break; }
         let is_selected = login.focus == LoginFocus::Buttons && login.btn_selected == i;
         
-        let text = if is_selected {
-            format!("=[ {} ]=", b)
-        } else {
-            format!("  {}  ", b)
-        };
-        
+        let text = format!("  {}  ", b);
         let style = if is_selected {
             Style::default().fg(theme.accent_text).bg(theme.accent).add_modifier(Modifier::BOLD)
         } else {
