@@ -18,6 +18,7 @@ use std::time::Duration;
 use tui::{BootPhase, BootState};
 
 const TUI_REPO: &str = "xrejenx/HorizonTUI-Unofficial";
+const LAUNCHER_REPO: &str = "horizon-rust/horizon";
 const TUI_VERSION_FILE: &str = ".version.txt";
 const USER_AGENT: &str = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36";
 
@@ -297,7 +298,7 @@ fn tui_update(boot: &mut BootState, terminal: &mut DefaultTerminal) -> Result<()
 }
 
 // ─────────────────────────────────────────────────────────────
-// Launcher Download
+// Launcher Download (GitHub API)
 // ─────────────────────────────────────────────────────────────
 fn download_launcher(boot: &mut BootState, terminal: &mut DefaultTerminal, app: &App) -> Result<(), String> {
     let exe_path = app.base_dir.join("horizon-launcher");
@@ -308,45 +309,49 @@ fn download_launcher(boot: &mut BootState, terminal: &mut DefaultTerminal, app: 
         return Ok(());
     }
 
-    boot.status = "Downloading Horizon Launcher…".into();
+    boot.status = "Fetching launcher release info…".into();
     boot.progress = 0.0;
     terminal.draw(|f| tui::draw(f, boot)).ok();
 
-    let url = "https://github.com/horizon-rust/horizon/releases/download/launcher-v0.2.24/horizon-launcher-linux-x86_64.tar.gz";
-    let resp = match ureq::get(url).set("User-Agent", USER_AGENT).call() {
-        Ok(r) => r,
-        Err(e) => {
-            boot.status = format!("Download failed: {}", e);
-            terminal.draw(|f| tui::draw(f, boot)).ok();
-            std::thread::sleep(Duration::from_secs(3));
-            return Err(format!("HTTP error: {}", e));
-        }
-    };
-    
+    // 1. Fetch latest launcher release from GitHub API
+    let api_url = format!("https://api.github.com/repos/{}/releases", LAUNCHER_REPO);
+    let resp = ureq::get(&api_url)
+        .set("User-Agent", USER_AGENT)
+        .call()
+        .map_err(|e| format!("API error: {}", e))?;
+    let body = resp.into_string().map_err(|e| format!("Read error: {}", e))?;
+
+    // 2. Find the latest release tagged as a launcher (tag starts with "launcher-v" or "launcher@")
+    let release = extract_launcher_release(&body).ok_or("No launcher release found")?;
+
+    // 3. Find the correct Linux asset (tar.gz preferred, then AppImage)
+    let asset_url = extract_linux_asset(&release).ok_or("No Linux asset found in release")?;
+
+    boot.status = format!("Downloading from: {}", asset_url);
+    boot.progress = 0.0;
+    terminal.draw(|f| tui::draw(f, boot)).ok();
+
+    // 4. Download the asset
+    let resp = ureq::get(&asset_url)
+        .set("User-Agent", USER_AGENT)
+        .call()
+        .map_err(|e| format!("Download error: {}", e))?;
+
     let total: u64 = resp.header("Content-Length").and_then(|s| s.parse().ok()).unwrap_or(0);
     let mut reader = resp.into_reader();
-    
     let tmp_path = app.zip_dir.join("launcher_download.tar.gz");
-    let mut f = match fs::File::create(&tmp_path) {
-        Ok(file) => file,
-        Err(e) => {
-            boot.status = format!("Create file failed: {}", e);
-            terminal.draw(|f| tui::draw(f, boot)).ok();
-            std::thread::sleep(Duration::from_secs(3));
-            return Err(format!("Create error: {}", e));
-        }
-    };
-    
+    let mut f = fs::File::create(&tmp_path).map_err(|e| format!("Create file error: {}", e))?;
+
     let mut buf = [0u8; 16 * 1024];
     let mut done = 0u64;
     let mut last = -1.0;
-    
+
     loop {
-        let n = reader.read(&mut buf).map_err(|e| format!("read: {}", e))?;
+        let n = reader.read(&mut buf).map_err(|e| format!("Read error: {}", e))?;
         if n == 0 { break; }
-        f.write_all(&buf[..n]).map_err(|e| format!("write: {}", e))?;
+        f.write_all(&buf[..n]).map_err(|e| format!("Write error: {}", e))?;
         done += n as u64;
-        
+
         if total > 0 {
             let pct = (done as f64 / total as f64) * 100.0;
             if pct - last >= 1.0 {
@@ -359,33 +364,22 @@ fn download_launcher(boot: &mut BootState, terminal: &mut DefaultTerminal, app: 
         }
     }
     drop(f);
-    
-    let mut magic = [0u8; 4];
-    if let Ok(mut file) = fs::File::open(&tmp_path) {
-        let _ = file.read_exact(&mut magic);
-    }
 
-    if magic.starts_with(b"<") {
-        boot.status = "Download failed: Received HTML instead of file.".into();
-        terminal.draw(|f| tui::draw(f, boot)).ok();
-        std::thread::sleep(Duration::from_secs(3));
-        return Err("Download failed: HTML response".into());
-    }
-    
+    // 5. Extract and move the launcher
     boot.status = "Extracting…".into();
     boot.progress = 100.0;
     terminal.draw(|f| tui::draw(f, boot)).ok();
 
     let dest = app.base_dir.clone();
-    
-    if magic.starts_with(b"PK\x03\x04") {
-        let _ = Command::new("unzip").arg("-o").arg(&tmp_path).arg("-d").arg(&dest).status();
-    } else if magic.starts_with(b"\xfd7zXZ") || magic.starts_with(b"\x1f\x8b") {
+    // Try tar.gz first
+    if tmp_path.extension().and_then(|s| s.to_str()) == Some("gz") {
         let _ = Command::new("tar").arg("-xf").arg(&tmp_path).arg("-C").arg(&dest).status();
-    } else if magic.starts_with(b"\x7fELF") {
+    } else {
+        // Assume AppImage (just move it)
         let _ = fs::rename(&tmp_path, &exe_path);
     }
 
+    // Find the launcher binary and move it to the expected location
     if let Ok(entries) = fs::read_dir(&dest) {
         for entry in entries.flatten() {
             let p = entry.path();
@@ -396,6 +390,7 @@ fn download_launcher(boot: &mut BootState, terminal: &mut DefaultTerminal, app: 
         }
     }
 
+    // Make executable
     #[cfg(unix)]
     {
         use std::os::unix::fs::PermissionsExt;
@@ -409,6 +404,58 @@ fn download_launcher(boot: &mut BootState, terminal: &mut DefaultTerminal, app: 
     boot.status = "Launcher ready".into();
     terminal.draw(|f| tui::draw(f, boot)).ok();
     Ok(())
+}
+
+// Helper: parse GitHub API JSON to find latest launcher release
+fn extract_launcher_release(json: &str) -> Option<String> {
+    // Simple string search for the first release with tag_name containing "launcher"
+    // The JSON is an array of releases; we look for "tag_name": "launcher-v..." or "launcher@..."
+    let mut start = 0;
+    while let Some(pos) = json[start..].find("\"tag_name\"") {
+        let abs_pos = start + pos;
+        let rest = &json[abs_pos..];
+        if let Some(colon) = rest.find(':') {
+            let after_colon = &rest[colon + 1..];
+            if let Some(start_quote) = after_colon.find('"') {
+                let inner = &after_colon[start_quote + 1..];
+                if let Some(end_quote) = inner.find('"') {
+                    let tag = &inner[..end_quote];
+                    if tag.starts_with("launcher-v") || tag.starts_with("launcher@") {
+                        // Return the whole release object string (from this tag to the end of the object)
+                        // This is a simplification; in production, use serde_json.
+                        return Some(rest.to_string());
+                    }
+                }
+            }
+        }
+        start = abs_pos + 1;
+    }
+    None
+}
+
+// Helper: find the Linux asset URL in a release JSON string
+fn extract_linux_asset(release_json: &str) -> Option<String> {
+    // Look for "browser_download_url": "https://...horizon-launcher-linux-x86_64.tar.gz"
+    // or "...AppImage"
+    let patterns = [
+        "horizon-launcher-linux-x86_64.tar.gz",
+        "horizon-launcher-linux-x86_64.AppImage",
+        "horizon-linux-x86_64.tar.gz",
+    ];
+    for pattern in patterns {
+        if let Some(pos) = release_json.find(pattern) {
+            // Find the URL start (go backwards to "https://")
+            let before = &release_json[..pos];
+            if let Some(url_start) = before.rfind("https://") {
+                let url_end = release_json[pos..].find('"').unwrap_or(pos);
+                let url = &release_json[url_start..pos + url_end];
+                if url.ends_with(pattern) {
+                    return Some(url.to_string());
+                }
+            }
+        }
+    }
+    None
 }
 
 // ─────────────────────────────────────────────────────────────
@@ -451,14 +498,8 @@ fn run_main_loop(
 
                 match k.code {
                     KeyCode::Char('q') | KeyCode::Esc => return Ok(()),
-                    KeyCode::Tab => app.login_state.focus = app.login_state.focus.next(),
-                    KeyCode::BackTab => app.login_state.focus = app.login_state.focus.prev(),
-                    
                     KeyCode::Down | KeyCode::Char('j') => app.login_state.move_down(),
                     KeyCode::Up | KeyCode::Char('k') => app.login_state.move_up(),
-                    KeyCode::Right => app.login_state.move_right(),
-                    KeyCode::Left => app.login_state.move_left(),
-
                     KeyCode::Char('l') | KeyCode::Char('L') => {
                         let _ = app.login_state.start_sign_in(&launcher, &log_dir, &mut app.session_log);
                     }
@@ -471,22 +512,7 @@ fn run_main_loop(
                         }
                     }
                     KeyCode::Enter => {
-                        match app.login_state.focus {
-                            login::LoginFocus::Accounts => {
-                                if app.login_state.accounts.is_empty() {
-                                    let _ = app.login_state.start_sign_in(&launcher, &log_dir, &mut app.session_log);
-                                } else {
-                                    let name = app.login_state.accounts[app.login_state.selected].name.clone();
-                                    match app.login_state.select_account(&launcher, &name, &log_dir, &mut app.session_log) {
-                                        Ok(()) => app.login_state.status = format!("Switched to {}", name),
-                                        Err(e) => app.login_state.status = format!("Failed: {}", e),
-                                    }
-                                }
-                            }
-                            login::LoginFocus::Buttons => {
-                                app.login_state.trigger_button(&launcher, &log_dir, &mut app.session_log);
-                            }
-                        }
+                        app.login_state.trigger_selected(&launcher, &log_dir, &mut app.session_log);
                     }
                     _ => {}
                 }

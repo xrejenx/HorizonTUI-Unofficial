@@ -53,34 +53,11 @@ pub enum SignInState {
     },
 }
 
-#[derive(PartialEq, Clone, Copy)]
-pub enum LoginFocus {
-    Accounts,
-    Buttons,
-}
-
-impl LoginFocus {
-    pub fn next(self) -> Self {
-        match self {
-            Self::Accounts => Self::Buttons,
-            Self::Buttons => Self::Accounts,
-        }
-    }
-    pub fn prev(self) -> Self {
-        match self {
-            Self::Accounts => Self::Buttons,
-            Self::Buttons => Self::Accounts,
-        }
-    }
-}
-
 pub struct LoginState {
     pub accounts: Vec<Account>,
-    pub selected: usize,
+    pub selected: usize, // Unified index across accounts and buttons
     pub status: String,
     pub sign_in: SignInState,
-    pub focus: LoginFocus,
-    pub btn_selected: usize,
     pub url_rect: Option<Rect>,
     pub buttons: Vec<&'static str>,
     pub device_code: Option<String>,
@@ -94,8 +71,6 @@ impl Default for LoginState {
             selected: 0,
             status: String::new(),
             sign_in: SignInState::Idle,
-            focus: LoginFocus::Accounts,
-            btn_selected: 0,
             url_rect: None,
             buttons: vec!["Login", "Switch", "Continue", "Quit"],
             device_code: None,
@@ -117,52 +92,66 @@ impl LoginState {
         matches!(self.sign_in, SignInState::Running { .. })
     }
 
+    // Unified item count
+    fn total_items(&self) -> usize {
+        self.accounts.len() + self.buttons.len()
+    }
+
+    // Is the selected index pointing at an account?
+    fn is_account_selected(&self) -> bool {
+        self.selected < self.accounts.len()
+    }
+
+    // Index of the selected button (if a button is selected)
+    fn button_index(&self) -> usize {
+        self.selected.saturating_sub(self.accounts.len())
+    }
+
+    // Move up through all items
     pub fn move_up(&mut self) {
-        match self.focus {
-            LoginFocus::Accounts => {
-                if !self.accounts.is_empty() {
-                    self.selected = (self.selected + self.accounts.len() - 1) % self.accounts.len();
-                }
-            }
-            LoginFocus::Buttons => {
-                if self.btn_selected > 0 { self.btn_selected -= 1; }
-            }
-        }
+        let total = self.total_items();
+        if total == 0 { return; }
+        self.selected = (self.selected + total - 1) % total;
     }
 
+    // Move down through all items
     pub fn move_down(&mut self) {
-        match self.focus {
-            LoginFocus::Accounts => {
-                if !self.accounts.is_empty() {
-                    self.selected = (self.selected + 1) % self.accounts.len();
+        let total = self.total_items();
+        if total == 0 { return; }
+        self.selected = (self.selected + 1) % total;
+    }
+
+    // Trigger the selected item (account or button)
+    pub fn trigger_selected(&mut self, launcher: &Path, log_dir: &Path, session_log: &mut Option<fs::File>) {
+        if self.is_account_selected() {
+            // Select account (same as pressing Enter on an account)
+            if self.accounts.is_empty() {
+                let _ = self.start_sign_in(launcher, log_dir, session_log);
+            } else {
+                let name = self.accounts[self.selected].name.clone();
+                if let Err(e) = self.select_account(launcher, &name, log_dir, session_log) {
+                    self.status = format!("Failed: {}", e);
+                } else {
+                    self.status = format!("Switched to {}", name);
                 }
             }
-            LoginFocus::Buttons => {
-                if self.btn_selected + 1 < self.buttons.len() { self.btn_selected += 1; }
+        } else {
+            // Button action
+            let idx = self.button_index();
+            if idx < self.buttons.len() {
+                match self.buttons[idx] {
+                    "Login" | "Switch" => {
+                        let _ = self.start_sign_in(launcher, log_dir, session_log);
+                    }
+                    "Continue" => {
+                        if self.is_logged_in() { self.status = "Proceeding to main menu…".into(); }
+                    }
+                    "Quit" => {
+                        std::process::exit(0);
+                    }
+                    _ => {}
+                }
             }
-        }
-    }
-
-    pub fn move_left(&mut self) {
-        if self.focus == LoginFocus::Buttons && self.btn_selected > 0 { self.btn_selected -= 1; }
-    }
-
-    pub fn move_right(&mut self) {
-        if self.focus == LoginFocus::Buttons && self.btn_selected + 1 < self.buttons.len() { self.btn_selected += 1; }
-    }
-
-    pub fn trigger_button(&mut self, launcher: &Path, log_dir: &Path, session_log: &mut Option<fs::File>) {
-        match self.buttons[self.btn_selected] {
-            "Login" | "Switch" => {
-                let _ = self.start_sign_in(launcher, log_dir, session_log);
-            }
-            "Continue" => {
-                if self.is_logged_in() { self.status = "Proceeding to main menu…".into(); }
-            }
-            "Quit" => {
-                std::process::exit(0);
-            }
-            _ => {}
         }
     }
 
@@ -198,7 +187,9 @@ impl LoginState {
             match serde_json::from_str::<AccountListResponse>(stripped) {
                 Ok(resp) => {
                     self.accounts = resp.accounts;
-                    if self.selected >= self.accounts.len() { self.selected = 0; }
+                    // Adjust selected index if it's out of bounds
+                    let total = self.total_items();
+                    if self.selected >= total { self.selected = 0; }
                     self.status = if self.accounts.is_empty() {
                         "No accounts — press Login".into()
                     } else {
@@ -398,6 +389,7 @@ pub fn draw(f: &mut Frame, app: &mut App) {
         chunks[1],
     );
 
+    // Render accounts list
     if login.accounts.is_empty() {
         f.render_widget(
             Paragraph::new("No accounts yet.").alignment(Alignment::Center)
@@ -405,37 +397,36 @@ pub fn draw(f: &mut Frame, app: &mut App) {
             chunks[3],
         );
     } else {
-        let items: Vec<ListItem> = login.accounts.iter().map(|a| {
+        let items: Vec<ListItem> = login.accounts.iter().enumerate().map(|(i, a)| {
             let star = if a.selected { "*" } else { " " };
             let state = a.authentication.as_ref().map(|x| x.state.as_str()).unwrap_or("unknown");
             let text = format!(" {} {} ({})", star, a.name, state);
-            let style = if a.selected { Style::default().fg(Color::Green) } else { Style::default().fg(Color::White) };
+            let style = if i == login.selected {
+                Style::default().fg(Color::Black).bg(Color::Green).add_modifier(Modifier::BOLD)
+            } else if a.selected {
+                Style::default().fg(Color::Green)
+            } else {
+                Style::default().fg(Color::White)
+            };
             ListItem::new(Line::from(Span::styled(text, style)))
         }).collect();
 
-        let list = List::new(items).highlight_style(
-            Style::default().bg(Color::DarkGray).add_modifier(Modifier::BOLD)
-        ).highlight_symbol(">> ");
-        
+        let list = List::new(items);
         let mut st = ListState::default();
         st.select(Some(login.selected));
-        
-        if login.focus == LoginFocus::Accounts {
-            f.render_stateful_widget(list, chunks[3], &mut st);
-        } else {
-            let mut fake_st = ListState::default();
-            fake_st.select(Some(login.selected));
-            f.render_stateful_widget(list, chunks[3], &mut fake_st);
-        }
+        f.render_stateful_widget(list, chunks[3], &mut st);
     }
 
+    // Render buttons
     let btn_layout = Layout::horizontal([
         Constraint::Length(12), Constraint::Length(12), Constraint::Length(12), Constraint::Min(0)
     ]).split(chunks[5]);
 
+    let btn_start = login.accounts.len();
     for (i, &b) in login.buttons.iter().enumerate() {
         if i >= btn_layout.len() { break; }
-        let is_selected = login.focus == LoginFocus::Buttons && login.btn_selected == i;
+        let global_idx = btn_start + i;
+        let is_selected = global_idx == login.selected;
         let btn_text = if is_selected { format!("[ {} ]", b) } else { format!("  {}  ", b) };
         let style = if is_selected {
             Style::default().fg(Color::Black).bg(Color::Cyan).add_modifier(Modifier::BOLD)
