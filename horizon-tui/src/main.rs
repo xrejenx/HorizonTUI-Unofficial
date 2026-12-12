@@ -37,6 +37,8 @@ pub struct App {
     pub base_dir: PathBuf,
     pub zip_dir: PathBuf,
     pub log_dir: PathBuf,
+    // NEW: Holds the single session log file
+    pub session_log: Option<fs::File>,
 }
 
 // ─────────────────────────────────────────────────────────────
@@ -46,20 +48,26 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     let mut terminal = ratatui::init();
     let _ = execute!(stdout(), EnableMouseCapture);
 
-    // Wrap the whole app in a closure so we can always catch errors and clean up the screen
     let res = (|| -> Result<(), Box<dyn std::error::Error>> {
         let exe_dir = std::env::current_exe()
             .ok()
             .and_then(|p| p.parent().map(|p| p.to_path_buf()))
             .unwrap_or_else(|| PathBuf::from("."));
         
-        // User requested structure: xREJENx/TUI/ZIP and xREJENx/TUI/LOG
         let base_dir = exe_dir.join("xREJENx").join("TUI");
         let zip_dir = base_dir.join("ZIP");
         let log_dir = base_dir.join("LOG");
         
         let _ = fs::create_dir_all(&zip_dir);
         let _ = fs::create_dir_all(&log_dir);
+
+        // NEW: Create the single session log file
+        let now = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .unwrap()
+            .as_secs();
+        let log_path = log_dir.join(format!("session-{}.txt", now));
+        let session_log = fs::File::create(&log_path).ok();
 
         let mut app = App {
             screen: AppScreen::Login,
@@ -68,6 +76,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             base_dir,
             zip_dir,
             log_dir,
+            session_log,
         };
 
         run_boot(&mut terminal, &mut app)?;
@@ -79,7 +88,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         Ok(())
     })();
 
-    // UI Cleanup: Restore terminal and clear screen completely
+    // Cleanup
     let _ = execute!(stdout(), DisableMouseCapture);
     ratatui::restore();
     let _ = execute!(stdout(), crossterm::terminal::Clear(crossterm::terminal::ClearType::All));
@@ -298,7 +307,8 @@ fn download_launcher(boot: &mut BootState, terminal: &mut DefaultTerminal, app: 
     boot.progress = 0.0;
     terminal.draw(|f| tui::draw(f, boot)).ok();
 
-    let url = "https://playhorizon.dev/download/";
+    // Use the official GitHub releases URL
+    let url = "https://github.com/horizon-rust/horizon/releases/download/launcher-v0.2.24/horizon-launcher-linux-x86_64.tar.gz";
     let resp = match ureq::get(url).set("User-Agent", USER_AGENT).call() {
         Ok(r) => r,
         Err(e) => {
@@ -312,8 +322,7 @@ fn download_launcher(boot: &mut BootState, terminal: &mut DefaultTerminal, app: 
     let total: u64 = resp.header("Content-Length").and_then(|s| s.parse().ok()).unwrap_or(0);
     let mut reader = resp.into_reader();
     
-    // Save to ZIP folder as requested
-    let tmp_path = app.zip_dir.join("launcher_download");
+    let tmp_path = app.zip_dir.join("launcher_download.tar.gz");
     let mut f = match fs::File::create(&tmp_path) {
         Ok(file) => file,
         Err(e) => {
@@ -345,7 +354,7 @@ fn download_launcher(boot: &mut BootState, terminal: &mut DefaultTerminal, app: 
             }
         }
     }
-    drop(f); // Close file so we can read magic bytes
+    drop(f);
     
     // Detect file type & extract
     let mut magic = [0u8; 4];
@@ -353,9 +362,8 @@ fn download_launcher(boot: &mut BootState, terminal: &mut DefaultTerminal, app: 
         let _ = file.read_exact(&mut magic);
     }
 
-    // Check if server returned HTML instead of a binary file
     if magic.starts_with(b"<") {
-        boot.status = "Download failed: Received HTML instead of file. URL may be invalid.".into();
+        boot.status = "Download failed: Received HTML instead of file.".into();
         terminal.draw(|f| tui::draw(f, boot)).ok();
         std::thread::sleep(Duration::from_secs(3));
         return Err("Download failed: HTML response".into());
@@ -368,13 +376,10 @@ fn download_launcher(boot: &mut BootState, terminal: &mut DefaultTerminal, app: 
     let dest = app.base_dir.clone();
     
     if magic.starts_with(b"PK\x03\x04") {
-        // It's a ZIP
         let _ = Command::new("unzip").arg("-o").arg(&tmp_path).arg("-d").arg(&dest).status();
     } else if magic.starts_with(b"\xfd7zXZ") || magic.starts_with(b"\x1f\x8b") {
-        // TAR.XZ or GZ
         let _ = Command::new("tar").arg("-xf").arg(&tmp_path).arg("-C").arg(&dest).status();
     } else if magic.starts_with(b"\x7fELF") {
-        // AppImage or ELF
         let _ = fs::rename(&tmp_path, &exe_path);
     }
 
@@ -413,13 +418,13 @@ fn run_main_loop(
     app: &mut App,
 ) -> Result<(), Box<dyn std::error::Error>> {
     if let Some(p) = app.launcher_path.clone() {
-        app.login_state.refresh(&p, &app.log_dir);
+        app.login_state.refresh(&p, &app.log_dir, app.session_log.as_mut());
     }
 
     loop {
         if app.login_state.poll_sign_in() {
             if let Some(p) = app.launcher_path.clone() {
-                app.login_state.finish_sign_in(&p, &app.log_dir);
+                app.login_state.finish_sign_in(&p, &app.log_dir, app.session_log.as_mut());
             }
         }
 
@@ -454,10 +459,10 @@ fn run_main_loop(
                     KeyCode::Left => app.login_state.move_left(),
 
                     KeyCode::Char('l') | KeyCode::Char('L') => {
-                        let _ = app.login_state.start_sign_in(&launcher, &log_dir);
+                        let _ = app.login_state.start_sign_in(&launcher, &log_dir, app.session_log.as_mut());
                     }
                     KeyCode::Char('s') | KeyCode::Char('S') => {
-                        let _ = app.login_state.start_sign_in(&launcher, &log_dir);
+                        let _ = app.login_state.start_sign_in(&launcher, &log_dir, app.session_log.as_mut());
                     }
                     KeyCode::Char('c') | KeyCode::Char('C') => {
                         if app.login_state.is_logged_in() {
@@ -468,17 +473,17 @@ fn run_main_loop(
                         match app.login_state.focus {
                             login::LoginFocus::Accounts => {
                                 if app.login_state.accounts.is_empty() {
-                                    let _ = app.login_state.start_sign_in(&launcher, &log_dir);
+                                    let _ = app.login_state.start_sign_in(&launcher, &log_dir, app.session_log.as_mut());
                                 } else {
                                     let name = app.login_state.accounts[app.login_state.selected].name.clone();
-                                    match app.login_state.select_account(&launcher, &name, &log_dir) {
+                                    match app.login_state.select_account(&launcher, &name, &log_dir, app.session_log.as_mut()) {
                                         Ok(()) => app.login_state.status = format!("Switched to {}", name),
                                         Err(e) => app.login_state.status = format!("Failed: {}", e),
                                     }
                                 }
                             }
                             login::LoginFocus::Buttons => {
-                                app.login_state.trigger_button(&launcher, &log_dir);
+                                app.login_state.trigger_button(&launcher, &log_dir, app.session_log.as_mut());
                             }
                         }
                     }
@@ -508,7 +513,6 @@ fn search_launchers(base: PathBuf) -> Vec<PathBuf> {
 
     let home = std::env::var("HOME").unwrap_or_default();
     
-    // Check EXE dir first (xREJENx/TUI/)
     push(base.join("horizon-launcher"), &mut out, &mut seen);
 
     let cfg = PathBuf::from(&home).join(".config/horizon-cli/path.conf");

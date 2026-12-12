@@ -82,6 +82,9 @@ pub struct LoginState {
     pub btn_selected: usize,
     pub url_rect: Option<Rect>,
     pub buttons: Vec<&'static str>,
+    // NEW: Holds the parsed device code and verification URL
+    pub device_code: Option<String>,
+    pub verification_url: Option<String>,
 }
 
 impl Default for LoginState {
@@ -95,6 +98,8 @@ impl Default for LoginState {
             btn_selected: 0,
             url_rect: None,
             buttons: vec!["Login", "Switch", "Continue", "Quit"],
+            device_code: None,
+            verification_url: None,
         }
     }
 }
@@ -146,10 +151,10 @@ impl LoginState {
         if self.focus == LoginFocus::Buttons && self.btn_selected + 1 < self.buttons.len() { self.btn_selected += 1; }
     }
 
-    pub fn trigger_button(&mut self, launcher: &Path, log_dir: &Path) {
+    pub fn trigger_button(&mut self, launcher: &Path, log_dir: &Path, session_log: Option<&mut fs::File>) {
         match self.buttons[self.btn_selected] {
             "Login" | "Switch" => {
-                let _ = self.start_sign_in(launcher, log_dir);
+                let _ = self.start_sign_in(launcher, log_dir, session_log);
             }
             "Continue" => {
                 if self.is_logged_in() { self.status = "Proceeding to main menu…".into(); }
@@ -162,63 +167,56 @@ impl LoginState {
     }
 
     pub fn handle_click(&mut self, x: u16, y: u16, _launcher: &Path, _log_dir: &Path) {
-        // Handle URL Click
         if let Some(rect) = self.url_rect {
             if x >= rect.x && x < rect.x + rect.width && y >= rect.y && y < rect.y + rect.height {
-                if let Some(url) = self.sign_in_url() {
+                if let Some(url) = &self.verification_url {
                     #[cfg(target_os = "linux")]
-                    let _ = Command::new("xdg-open").arg(&url).spawn();
+                    let _ = Command::new("xdg-open").arg(url).spawn();
                     #[cfg(target_os = "macos")]
-                    let _ = Command::new("open").arg(&url).spawn();
+                    let _ = Command::new("open").arg(url).spawn();
                     #[cfg(target_os = "windows")]
-                    let _ = Command::new("cmd").args(["/C", "start", &url]).spawn();
+                    let _ = Command::new("cmd").args(["/C", "start", url]).spawn();
                 }
                 return;
             }
         }
     }
 
-    pub fn refresh(&mut self, launcher: &Path, log_dir: &Path) {
+    pub fn refresh(&mut self, launcher: &Path, log_dir: &Path, session_log: Option<&mut fs::File>) {
         let out = Command::new(launcher).args(["account", "list", "--json"]).output();
-        match out {
-            Ok(o) => {
-                // Log this command
-                let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_secs();
-                let log_path = log_dir.join(format!("list-{}.txt", now));
-                let mut content = String::new();
-                content.push_str(&format!("CMD: account list\nSTATUS: {:?}\n", o.status));
-                content.push_str("--- STDOUT ---\n");
-                content.push_str(&String::from_utf8_lossy(&o.stdout));
-                content.push_str("\n--- STDERR ---\n");
-                content.push_str(&String::from_utf8_lossy(&o.stderr));
-                let _ = std::fs::write(log_path, content);
-
-                let txt = String::from_utf8_lossy(&o.stdout).to_string();
-                let stripped = strip_json_prefix(&txt);
-                match serde_json::from_str::<AccountListResponse>(stripped) {
-                    Ok(resp) => {
-                        self.accounts = resp.accounts;
-                        if self.selected >= self.accounts.len() { self.selected = 0; }
-                        self.status = if self.accounts.is_empty() {
-                            "No accounts — press Login".into()
-                        } else {
-                            format!("{} account(s)", self.accounts.len())
-                        };
-                    }
-                    Err(e) => {
-                        self.status = format!("JSON parse failed: {}", e);
-                        self.accounts.clear();
-                    }
+        if let Ok(o) = &out {
+            if let Some(log) = session_log {
+                let _ = writeln!(log, "=== CMD: account list ===");
+                let _ = writeln!(log, "STATUS: {:?}", o.status);
+                let _ = writeln!(log, "--- STDOUT ---");
+                let _ = log.write_all(&o.stdout);
+                let _ = writeln!(log, "\n--- STDERR ---");
+                let _ = log.write_all(&o.stderr);
+            }
+            let txt = String::from_utf8_lossy(&o.stdout).to_string();
+            let stripped = strip_json_prefix(&txt);
+            match serde_json::from_str::<AccountListResponse>(stripped) {
+                Ok(resp) => {
+                    self.accounts = resp.accounts;
+                    if self.selected >= self.accounts.len() { self.selected = 0; }
+                    self.status = if self.accounts.is_empty() {
+                        "No accounts — press Login".into()
+                    } else {
+                        format!("{} account(s)", self.accounts.len())
+                    };
+                }
+                Err(e) => {
+                    self.status = format!("JSON parse failed: {}", e);
+                    self.accounts.clear();
                 }
             }
-            Err(e) => {
-                self.status = format!("Failed to run launcher: {}", e);
-                self.accounts.clear();
-            }
+        } else if let Err(e) = out {
+            self.status = format!("Failed to run launcher: {}", e);
+            self.accounts.clear();
         }
     }
 
-    pub fn start_sign_in(&mut self, launcher: &Path, log_dir: &Path) -> Result<(), String> {
+    pub fn start_sign_in(&mut self, launcher: &Path, _log_dir: &Path, session_log: Option<&mut fs::File>) -> Result<(), String> {
         if self.is_signing_in() { return Ok(()); }
         let mut child: Child = Command::new(launcher)
             .args(["account", "sign-in"])
@@ -231,30 +229,28 @@ impl LoginState {
         let stderr = child.stderr.take().ok_or("no stderr")?;
         let (tx, rx) = mpsc::channel::<SignInEvent>();
 
-        let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_secs();
-        let log_path = log_dir.join(format!("sign-in-{}.txt", now));
-        // Open log file and wrap in Arc<Mutex> so both threads can write to it
-        let log_file = std::sync::Arc::new(std::sync::Mutex::new(
-            std::fs::File::create(&log_path).unwrap_or_else(|_| std::fs::File::create("/dev/null").unwrap())
-        ));
+        let log_out = session_log.map(|f| std::sync::Arc::new(std::sync::Mutex::new(f.try_clone().unwrap())));
+        let log_err = log_out.clone();
 
-        let log_out = std::sync::Arc::clone(&log_file);
         let tx_out = tx.clone();
         thread::spawn(move || {
             for line in BufReader::new(stdout).lines().flatten() {
-                if let Ok(mut f) = log_out.lock() {
-                    let _ = writeln!(f, "{}", line);
+                if let Some(log) = &log_out {
+                    if let Ok(mut f) = log.lock() {
+                        let _ = writeln!(f, "{}", line);
+                    }
                 }
                 let _ = tx_out.send(SignInEvent::Line(line));
             }
         });
 
-        let log_err = std::sync::Arc::clone(&log_file);
         let tx_err = tx.clone();
         thread::spawn(move || {
             for line in BufReader::new(stderr).lines().flatten() {
-                if let Ok(mut f) = log_err.lock() {
-                    let _ = writeln!(f, "[ERR] {}", line);
+                if let Some(log) = &log_err {
+                    if let Ok(mut f) = log.lock() {
+                        let _ = writeln!(f, "[ERR] {}", line);
+                    }
                 }
                 let _ = tx_err.send(SignInEvent::Line(line));
             }
@@ -281,6 +277,13 @@ impl LoginState {
                     SignInEvent::Line(s) => {
                         output.push_str(&s);
                         output.push('\n');
+                        // NEW: Parse device code and URL from the output
+                        if let Some(code) = extract_device_code(&s) {
+                            self.device_code = Some(code);
+                        }
+                        if let Some(url) = extract_verification_url(&s) {
+                            self.verification_url = Some(url);
+                        }
                     }
                     SignInEvent::Exited(ok) => {
                         *fin = Some(ok);
@@ -292,45 +295,64 @@ impl LoginState {
         finished
     }
 
-    pub fn finish_sign_in(&mut self, launcher: &Path, log_dir: &Path) {
+    pub fn finish_sign_in(&mut self, launcher: &Path, log_dir: &Path, session_log: Option<&mut fs::File>) {
         self.sign_in = SignInState::Idle;
-        self.refresh(launcher, log_dir);
+        self.refresh(launcher, log_dir, session_log);
     }
 
-    pub fn select_account(&mut self, launcher: &Path, name: &str, log_dir: &Path) -> Result<(), String> {
+    pub fn select_account(&mut self, launcher: &Path, name: &str, log_dir: &Path, session_log: Option<&mut fs::File>) -> Result<(), String> {
         let out = Command::new(launcher).args(["account", "select", name]).output().map_err(|e| e.to_string())?;
         
-        let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_secs();
-        let log_path = log_dir.join(format!("select-{}.txt", now));
-        let mut content = String::new();
-        content.push_str(&format!("CMD: account select {}\nSTATUS: {:?}\n", name, out.status));
-        content.push_str("--- STDOUT ---\n");
-        content.push_str(&String::from_utf8_lossy(&out.stdout));
-        content.push_str("\n--- STDERR ---\n");
-        content.push_str(&String::from_utf8_lossy(&out.stderr));
-        let _ = std::fs::write(log_path, content);
+        if let Some(log) = session_log {
+            let _ = writeln!(log, "=== CMD: account select {} ===", name);
+            let _ = writeln!(log, "STATUS: {:?}", out.status);
+            let _ = writeln!(log, "--- STDOUT ---");
+            let _ = log.write_all(&out.stdout);
+            let _ = writeln!(log, "\n--- STDERR ---");
+            let _ = log.write_all(&out.stderr);
+        }
 
         if out.status.success() {
-            self.refresh(launcher, log_dir);
+            self.refresh(launcher, log_dir, session_log);
             Ok(())
         } else {
             Err(String::from_utf8_lossy(&out.stderr).trim().to_string())
         }
     }
 
-    pub fn sign_in_url(&self) -> Option<String> {
-        if let SignInState::Running { output, .. } = &self.sign_in {
-            for word in output.split_whitespace() {
-                if word.starts_with("https://") {
-                    // Do not strip dots from the middle of the URL
-                    let cleaned = word.trim_matches(|c: char| !c.is_ascii_graphic())
-                        .trim_end_matches(|c: char| matches!(c, ',' | '.' | ')' | ']'));
-                    return Some(cleaned.to_string());
-                }
+    // This method is now handled by the verification_url field
+    // pub fn sign_in_url(&self) -> Option<String> { ... }
+}
+
+// NEW: Helper to extract the device code from the launcher output
+fn extract_device_code(line: &str) -> Option<String> {
+    // The launcher typically prints: "... enter the code XXXX-XXXX ..."
+    if let Some(pos) = line.find("code") {
+        let rest = &line[pos..];
+        if let Some(start) = rest.find(|c: char| c.is_alphanumeric()) {
+            let potential_code: String = rest[start..]
+                .chars()
+                .take_while(|c| c.is_alphanumeric() || *c == '-')
+                .collect();
+            if potential_code.len() >= 4 && potential_code.contains('-') {
+                return Some(potential_code);
             }
         }
-        None
     }
+    None
+}
+
+// NEW: Helper to extract the verification URL from the launcher output
+fn extract_verification_url(line: &str) -> Option<String> {
+    for word in line.split_whitespace() {
+        if word.starts_with("https://") {
+            let cleaned = word
+                .trim_matches(|c: char| !c.is_ascii_graphic())
+                .trim_end_matches(|c: char| matches!(c, ',' | '.' | ')' | ']'));
+            return Some(cleaned.to_string());
+        }
+    }
+    None
 }
 
 fn strip_json_prefix(s: &str) -> &str {
@@ -439,30 +461,40 @@ pub fn draw(f: &mut Frame, app: &mut App) {
 }
 
 fn draw_signing_in(f: &mut Frame, area: Rect, login: &mut LoginState) {
-    let url = login.sign_in_url();
-    let url_str = url.clone().unwrap_or_else(|| "(waiting for launcher to print URL…)".to_string());
-    
-    // Save rect for clicking
-    let url_rect = Rect {
-        x: area.x,
-        y: area.y + 6,
-        width: area.width,
-        height: 1,
-    };
-    login.url_rect = Some(url_rect);
-
-    let text = vec![
+    let mut text = vec![
         Line::from(""),
         Line::from(Span::styled("Sign-in in progress…", Style::default().fg(Color::Yellow).add_modifier(Modifier::BOLD))),
         Line::from(""),
         Line::from(Span::styled("Open this URL in your browser:", Style::default().fg(Color::DarkGray))),
         Line::from(""),
-        Line::from(Span::styled(url_str, Style::default().fg(Color::Cyan).add_modifier(Modifier::UNDERLINED))),
-        Line::from(""),
-        Line::from(Span::styled("Complete the sign-in, then wait.", Style::default().fg(Color::DarkGray))),
-        Line::from(""),
-        Line::from(Span::styled("(Click the URL to open it)", Style::default().fg(Color::DarkGray))),
     ];
+
+    // Display the URL if we have it
+    if let Some(url) = &login.verification_url {
+        text.push(Line::from(Span::styled(url.clone(), Style::default().fg(Color::Cyan).add_modifier(Modifier::UNDERLINED))));
+        // Save rect for clicking
+        let url_rect = Rect { x: area.x, y: area.y + 5, width: area.width, height: 1 };
+        login.url_rect = Some(url_rect);
+    } else {
+        text.push(Line::from(Span::styled("(waiting for launcher to print URL…)", Style::default().fg(Color::DarkGray))));
+    }
+
+    text.push(Line::from(""));
+    text.push(Line::from(Span::styled("Then enter the code:", Style::default().fg(Color::DarkGray))));
+    text.push(Line::from(""));
+
+    // Display the device code if we have it
+    if let Some(code) = &login.device_code {
+        text.push(Line::from(Span::styled(code.clone(), Style::default().fg(Color::Green).add_modifier(Modifier::BOLD))));
+    } else {
+        text.push(Line::from(Span::styled("(waiting for launcher to print code…)", Style::default().fg(Color::DarkGray))));
+    }
+
+    text.push(Line::from(""));
+    text.push(Line::from(Span::styled("Complete the sign-in, then wait.", Style::default().fg(Color::DarkGray))));
+    text.push(Line::from(""));
+    text.push(Line::from(Span::styled("(Click the URL to open it)", Style::default().fg(Color::DarkGray))));
+
     let p = Paragraph::new(text).alignment(Alignment::Center).wrap(Wrap { trim: true });
     f.render_widget(p, area);
 }
