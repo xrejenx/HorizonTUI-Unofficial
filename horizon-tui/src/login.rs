@@ -443,6 +443,7 @@ pub fn draw(f: &mut Frame, app: &mut App) {
         if i >= btn_layout.len() { break; }
         let is_selected = login.focus == LoginFocus::Buttons && login.btn_selected == i;
         
+        // Pure text, no brackets
         let text = format!("  {}  ", b);
         let style = if is_selected {
             Style::default().fg(theme.accent_text).bg(theme.accent).add_modifier(Modifier::BOLD)

@@ -38,12 +38,12 @@ pub struct Theme {
 impl Default for Theme {
     fn default() -> Self {
         Self {
-            bg: Color::Rgb(0, 0, 170),      // Classic BIOS Blue
+            bg: Color::Black,                // Standard terminal black
             fg: Color::White,
-            accent: Color::Cyan,            // Highlight block
-            accent_text: Color::Black,      // Text inside highlight
+            accent: Color::Cyan,             // BIOS Highlight block
+            accent_text: Color::Black,       // Text inside highlight
             muted: Color::Gray,
-            border: Color::Cyan,
+            border: Color::Cyan,             // Classic Cyan borders
         }
     }
 }

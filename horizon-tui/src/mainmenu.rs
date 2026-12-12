@@ -352,12 +352,16 @@ pub fn draw(f: &mut Frame, app: &mut App) {
     let theme = &app.theme;
     let area = f.area();
 
+    // Forcefully clear the whole screen to prevent artifacts
+    f.render_widget(Block::default().style(Style::default().bg(theme.bg)), area);
+
     let popup = centered_rect(85, 85, area);
     f.render_widget(Clear, popup);
 
     let block = Block::default()
         .borders(Borders::ALL)
         .border_style(Style::default().fg(theme.border))
+        .style(Style::default().bg(theme.bg))
         .title(Span::styled("-[ Horizon Launcher ]", Style::default().fg(theme.accent)))
         .title_alignment(Alignment::Left);
     
@@ -365,27 +369,23 @@ pub fn draw(f: &mut Frame, app: &mut App) {
     f.render_widget(block, popup);
 
     let chunks = Layout::horizontal([
-        Constraint::Length(30), // Sidebar
+        Constraint::Length(28), // Sidebar
         Constraint::Min(0),     // Main content
     ]).split(inner_area);
 
     // ── Sidebar (Instances) ─────────────────────────────────
     let side_block = Block::default()
-        .borders(Borders::RIGHT)
-        .border_style(Style::default().fg(theme.border));
+        .borders(Borders::ALL)
+        .border_style(Style::default().fg(theme.border))
+        .title(Span::styled(" INSTANCES ", Style::default().fg(theme.fg)))
+        .title_alignment(Alignment::Left);
     let side_inner = side_block.inner(chunks[0]);
     f.render_widget(side_block, chunks[0]);
 
     let sidebar_chunks = Layout::vertical([
-        Constraint::Length(2), // Header
+        Constraint::Length(1), // Spacer
         Constraint::Min(5),    // List
     ]).split(side_inner);
-
-    f.render_widget(
-        Paragraph::new(" INSTANCES ")
-            .style(Style::default().fg(theme.fg)),
-        sidebar_chunks[0],
-    );
 
     app.menu_state.instance_rects.clear();
     if app.menu_state.loading && app.menu_state.instances.is_empty() {
@@ -415,7 +415,7 @@ pub fn draw(f: &mut Frame, app: &mut App) {
             };
             app.menu_state.instance_rects.push(item_rect);
 
-            ListItem::new(Line::from(Span::styled(format!("  {} ", inst.name), style)))
+            ListItem::new(Line::from(Span::styled(format!(" {} ", inst.name), style)))
         }).collect();
 
         let mut list_state = ListState::default();
@@ -427,23 +427,22 @@ pub fn draw(f: &mut Frame, app: &mut App) {
     let main_area = chunks[1];
     let main_chunks = Layout::vertical([
         Constraint::Length(2), // Top tabs
-        Constraint::Length(4), // Title & Buttons
+        Constraint::Length(3), // Title & Buttons
         Constraint::Length(2), // Sub tabs
         Constraint::Min(0),    // Content list
     ]).split(main_area);
 
     // 1. Top Tabs
+    let top_tab_block = Block::default().borders(Borders::BOTTOM).border_style(Style::default().fg(theme.border));
+    let top_tab_inner = top_tab_block.inner(main_chunks[0]);
+    f.render_widget(top_tab_block, main_chunks[0]);
+
     let mut tab_spans = Vec::new();
     app.menu_state.tab_rects.clear();
     
-    let mut current_x = main_chunks[0].x;
+    let mut current_x = top_tab_inner.x;
     for tab in Tab::all() {
-        let text = if app.menu_state.tab == tab {
-            format!(" {} ", tab.label())
-        } else {
-            format!("  {}  ", tab.label())
-        };
-        
+        let text = format!(" {} ", tab.label());
         let style = if app.menu_state.tab == tab {
             Style::default().fg(theme.accent_text).bg(theme.accent).add_modifier(Modifier::BOLD)
         } else {
@@ -451,17 +450,17 @@ pub fn draw(f: &mut Frame, app: &mut App) {
         };
         
         let width = text.len() as u16;
-        app.menu_state.tab_rects.push(Rect { x: current_x, y: main_chunks[0].y, width, height: 1 });
+        app.menu_state.tab_rects.push(Rect { x: current_x, y: top_tab_inner.y, width, height: 1 });
         current_x += width;
 
         tab_spans.push(Span::styled(text, style));
     }
-    f.render_widget(Paragraph::new(Line::from(tab_spans)), main_chunks[0]);
+    f.render_widget(Paragraph::new(Line::from(tab_spans)), top_tab_inner);
 
     // 2. Title & Action Buttons
     let title_chunks = Layout::horizontal([
         Constraint::Min(20),
-        Constraint::Length(25), // Prepare & Play
+        Constraint::Length(23), // Prepare & Play Box
     ]).split(main_chunks[1]);
 
     f.render_widget(
@@ -471,44 +470,43 @@ pub fn draw(f: &mut Frame, app: &mut App) {
         title_chunks[0]
     );
 
-    // Fake Action Button
-    let btn_area = Layout::horizontal([
-        Constraint::Min(0),
-        Constraint::Length(21),
-    ]).split(title_chunks[1])[1];
+    let play_block = Block::default()
+        .borders(Borders::ALL)
+        .border_style(Style::default().fg(theme.border));
+    let play_inner = play_block.inner(title_chunks[1]);
+    f.render_widget(play_block, title_chunks[1]);
 
     f.render_widget(
-        Paragraph::new("  Prepare & play  ")
+        Paragraph::new(" Prepare & play ")
             .alignment(Alignment::Center)
             .style(Style::default().fg(theme.accent_text).bg(theme.accent).add_modifier(Modifier::BOLD)),
-        Rect { x: btn_area.x, y: btn_area.y + 1, width: btn_area.width, height: 1 }
+        play_inner
     );
 
     // 3. Sub Tabs
+    let sub_tab_block = Block::default().borders(Borders::BOTTOM).border_style(Style::default().fg(theme.border));
+    let sub_tab_inner = sub_tab_block.inner(main_chunks[2]);
+    f.render_widget(sub_tab_block, main_chunks[2]);
+
     let mut sub_spans = Vec::new();
     app.menu_state.sub_tab_rects.clear();
     
-    let mut curr_sub_x = main_chunks[2].x;
+    let mut curr_sub_x = sub_tab_inner.x;
     for st in SubTab::all() {
-        let text = if app.menu_state.sub_tab == st {
-            format!(" {} ", st.label())
-        } else {
-            format!("  {}  ", st.label())
-        };
-        
+        let text = format!(" {} ", st.label());
         let style = if app.menu_state.sub_tab == st {
             Style::default().fg(theme.accent_text).bg(theme.accent).add_modifier(Modifier::BOLD)
         } else {
-            Style::default().fg(theme.muted)
+            Style::default().fg(theme.fg)
         };
         
         let width = text.len() as u16;
-        app.menu_state.sub_tab_rects.push(Rect { x: curr_sub_x, y: main_chunks[2].y, width, height: 1 });
+        app.menu_state.sub_tab_rects.push(Rect { x: curr_sub_x, y: sub_tab_inner.y, width, height: 1 });
         curr_sub_x += width;
 
         sub_spans.push(Span::styled(text, style));
     }
-    f.render_widget(Paragraph::new(Line::from(sub_spans)), main_chunks[2]);
+    f.render_widget(Paragraph::new(Line::from(sub_spans)), sub_tab_inner);
 
     // 4. Content List
     if app.menu_state.loading && app.menu_state.content_list.is_empty() {
