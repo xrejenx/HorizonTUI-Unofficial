@@ -8,7 +8,7 @@ use ratatui::{
 };
 use serde::Deserialize;
 use std::io::{BufRead, BufReader};
-use std::path::{Path, PathBuf};
+use std::path::Path;
 use std::process::{Child, Command, Stdio};
 use std::sync::mpsc::{self, Receiver};
 use std::thread;
@@ -161,7 +161,7 @@ impl LoginState {
         }
     }
 
-    pub fn handle_click(&mut self, x: u16, y: u16, launcher: &Path, base: &Path) {
+    pub fn handle_click(&mut self, x: u16, y: u16, _launcher: &Path, _base: &Path) {
         // Handle URL Click
         if let Some(rect) = self.url_rect {
             if x >= rect.x && x < rect.x + rect.width && y >= rect.y && y < rect.y + rect.height {
@@ -176,10 +176,6 @@ impl LoginState {
                 return;
             }
         }
-
-        // This is a simplified hit-test. For production, track all Button/List Rects.
-        // Since the UI is relatively static, we assume clicks in the bottom area are buttons.
-        // (A better way is to return Rects from `draw()` via a UiRects struct).
     }
 
     pub fn refresh(&mut self, launcher: &Path, base: &Path) {
@@ -212,7 +208,7 @@ impl LoginState {
         }
     }
 
-    pub fn start_sign_in(&mut self, launcher: &Path, base: &Path) -> Result<(), String> {
+    pub fn start_sign_in(&mut self, launcher: &Path, _base: &Path) -> Result<(), String> {
         if self.is_signing_in() { return Ok(()); }
         let mut child: Child = Command::new(launcher)
             .args(["account", "sign-in"])
@@ -291,7 +287,7 @@ impl LoginState {
         if let SignInState::Running { output, .. } = &self.sign_in {
             for word in output.split_whitespace() {
                 if word.starts_with("https://") {
-                    // FIXED: Do not strip dots from the middle of the URL
+                    // Do not strip dots from the middle of the URL
                     let cleaned = word.trim_matches(|c: char| !c.is_ascii_graphic())
                         .trim_end_matches(|c: char| matches!(c, ',' | '.' | ')' | ']'));
                     return Some(cleaned.to_string());

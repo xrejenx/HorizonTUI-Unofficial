@@ -427,8 +427,8 @@ fn run_main_loop(
                     
                     KeyCode::Down | KeyCode::Char('j') => app.login_state.move_down(),
                     KeyCode::Up | KeyCode::Char('k') => app.login_state.move_up(),
-                    KeyCode::Right | KeyCode::Char('l') => app.login_state.move_right(),
-                    KeyCode::Left | KeyCode::Char('h') => app.login_state.move_left(),
+                    KeyCode::Right => app.login_state.move_right(),
+                    KeyCode::Left => app.login_state.move_left(),
 
                     KeyCode::Char('l') | KeyCode::Char('L') => {
                         let _ = app.login_state.start_sign_in(&launcher, &app.base_dir);
