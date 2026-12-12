@@ -273,6 +273,9 @@ pub fn handle_key(app: &mut App, key: KeyCode) {
             let all = Tab::all();
             let idx = all.iter().position(|t| *t == app.menu_state.tab).unwrap_or(0);
             app.menu_state.tab = all[(idx + 1) % all.len()];
+            if app.menu_state.tab == Tab::Mods {
+                app.menu_state.sub_tab = SubTab::Mods;
+            }
         }
         KeyCode::Char('[') => {
             let all = SubTab::all();
@@ -323,9 +326,10 @@ pub fn handle_scroll(app: &mut App, delta: i32) {
 pub fn handle_click(app: &mut App, x: u16, y: u16) {
     if let Some(rect) = app.menu_state.mods_btn_rect {
         if x >= rect.x && x < rect.x + rect.width && y >= rect.y && y < rect.y + rect.height {
-            app.mod_page_state.show = true;
+            app.menu_state.tab = Tab::Home;
+            app.menu_state.sub_tab = SubTab::Mods;
             if let Some(p) = app.launcher_path.clone() {
-                app.mod_page_state.start_search(&p, "");
+                app.menu_state.load_sub_tab(&p, &app.base_dir);
             }
             return;
         }
@@ -375,7 +379,16 @@ pub fn handle_click(app: &mut App, x: u16, y: u16) {
     for (i, rect) in app.menu_state.tab_rects.iter().enumerate() {
         if x >= rect.x && x < rect.x + rect.width && y >= rect.y && y < rect.y + rect.height {
             let tabs = Tab::all();
-            if i < tabs.len() { app.menu_state.tab = tabs[i]; }
+            if i < tabs.len() { 
+                app.menu_state.tab = tabs[i]; 
+                if app.menu_state.tab == Tab::Mods {
+                    app.menu_state.tab = Tab::Home;
+                    app.menu_state.sub_tab = SubTab::Mods;
+                    if let Some(p) = app.launcher_path.clone() {
+                        app.menu_state.load_sub_tab(&p, &app.base_dir);
+                    }
+                }
+            }
             return;
         }
     }
@@ -542,7 +555,7 @@ pub fn draw(f: &mut Frame, app: &mut App) {
     let title_chunks = Layout::horizontal([
         Constraint::Min(20),
         Constraint::Length(23), // Prepare & Play Box
-        Constraint::Length(3),  // Mods
+        Constraint::Length(3),  // Mods (Instance)
         Constraint::Length(3),  // Open Folder
         Constraint::Length(3),  // Edit
     ]).split(inner_chunks[0]);
@@ -567,7 +580,7 @@ pub fn draw(f: &mut Frame, app: &mut App) {
         play_inner
     );
 
-    // Mods Button
+    // Mods Button (Instance)
     let mods_block = Block::default().borders(Borders::ALL).border_style(Style::default().fg(theme.border));
     let mods_inner = mods_block.inner(title_chunks[2]);
     f.render_widget(mods_block, title_chunks[2]);
