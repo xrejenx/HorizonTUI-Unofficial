@@ -1,3 +1,0 @@
-[dependencies]
-ratatui = "0.30"
-crossterm = "0.29"
