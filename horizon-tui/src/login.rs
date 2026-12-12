@@ -53,15 +53,23 @@ pub enum SignInState {
     },
 }
 
+#[derive(PartialEq, Clone, Copy)]
+pub enum LoginFocus {
+    Accounts,
+    Buttons,
+}
+
 pub struct LoginState {
     pub accounts: Vec<Account>,
-    pub selected: usize, // Unified index across accounts and buttons
+    pub selected: usize,
     pub status: String,
     pub sign_in: SignInState,
-    pub url_rect: Option<Rect>,
+    pub focus: LoginFocus,
+    pub btn_selected: usize,
     pub buttons: Vec<&'static str>,
     pub device_code: Option<String>,
     pub verification_url: Option<String>,
+    pub url_rect: Option<Rect>,
 }
 
 impl Default for LoginState {
@@ -71,10 +79,12 @@ impl Default for LoginState {
             selected: 0,
             status: String::new(),
             sign_in: SignInState::Idle,
-            url_rect: None,
+            focus: LoginFocus::Accounts,
+            btn_selected: 0,
             buttons: vec!["Login", "Switch", "Continue", "Quit"],
             device_code: None,
             verification_url: None,
+            url_rect: None,
         }
     }
 }
@@ -92,65 +102,35 @@ impl LoginState {
         matches!(self.sign_in, SignInState::Running { .. })
     }
 
-    // Unified item count
-    fn total_items(&self) -> usize {
-        self.accounts.len() + self.buttons.len()
+    pub fn toggle_focus(&mut self) {
+        self.focus = match self.focus {
+            LoginFocus::Accounts => LoginFocus::Buttons,
+            LoginFocus::Buttons => LoginFocus::Accounts,
+        };
     }
 
-    // Is the selected index pointing at an account?
-    fn is_account_selected(&self) -> bool {
-        self.selected < self.accounts.len()
-    }
-
-    // Index of the selected button (if a button is selected)
-    fn button_index(&self) -> usize {
-        self.selected.saturating_sub(self.accounts.len())
-    }
-
-    // Move up through all items
     pub fn move_up(&mut self) {
-        let total = self.total_items();
-        if total == 0 { return; }
-        self.selected = (self.selected + total - 1) % total;
-    }
-
-    // Move down through all items
-    pub fn move_down(&mut self) {
-        let total = self.total_items();
-        if total == 0 { return; }
-        self.selected = (self.selected + 1) % total;
-    }
-
-    // Trigger the selected item (account or button)
-    pub fn trigger_selected(&mut self, launcher: &Path, log_dir: &Path, session_log: &mut Option<fs::File>) {
-        if self.is_account_selected() {
-            // Select account (same as pressing Enter on an account)
-            if self.accounts.is_empty() {
-                let _ = self.start_sign_in(launcher, log_dir, session_log);
-            } else {
-                let name = self.accounts[self.selected].name.clone();
-                if let Err(e) = self.select_account(launcher, &name, log_dir, session_log) {
-                    self.status = format!("Failed: {}", e);
-                } else {
-                    self.status = format!("Switched to {}", name);
+        match self.focus {
+            LoginFocus::Accounts => {
+                if !self.accounts.is_empty() {
+                    self.selected = (self.selected + self.accounts.len() - 1) % self.accounts.len();
                 }
             }
-        } else {
-            // Button action
-            let idx = self.button_index();
-            if idx < self.buttons.len() {
-                match self.buttons[idx] {
-                    "Login" | "Switch" => {
-                        let _ = self.start_sign_in(launcher, log_dir, session_log);
-                    }
-                    "Continue" => {
-                        if self.is_logged_in() { self.status = "Proceeding to main menu…".into(); }
-                    }
-                    "Quit" => {
-                        std::process::exit(0);
-                    }
-                    _ => {}
+            LoginFocus::Buttons => {
+                if self.btn_selected > 0 { self.btn_selected -= 1; }
+            }
+        }
+    }
+
+    pub fn move_down(&mut self) {
+        match self.focus {
+            LoginFocus::Accounts => {
+                if !self.accounts.is_empty() {
+                    self.selected = (self.selected + 1) % self.accounts.len();
                 }
+            }
+            LoginFocus::Buttons => {
+                if self.btn_selected + 1 < self.buttons.len() { self.btn_selected += 1; }
             }
         }
     }
@@ -187,9 +167,7 @@ impl LoginState {
             match serde_json::from_str::<AccountListResponse>(stripped) {
                 Ok(resp) => {
                     self.accounts = resp.accounts;
-                    // Adjust selected index if it's out of bounds
-                    let total = self.total_items();
-                    if self.selected >= total { self.selected = 0; }
+                    if self.selected >= self.accounts.len() { self.selected = 0; }
                     self.status = if self.accounts.is_empty() {
                         "No accounts — press Login".into()
                     } else {
@@ -220,7 +198,6 @@ impl LoginState {
         let stderr = child.stderr.take().ok_or("no stderr")?;
         let (tx, rx) = mpsc::channel::<SignInEvent>();
 
-        // Try to clone the file to pass into the threads
         let log_out = session_log.as_ref().and_then(|f| f.try_clone().ok())
             .map(|f| std::sync::Arc::new(std::sync::Mutex::new(f)));
         let log_err = log_out.clone();
@@ -352,31 +329,34 @@ fn strip_json_prefix(s: &str) -> &str {
 // Draw
 // ─────────────────────────────────────────────────────────────
 pub fn draw(f: &mut Frame, app: &mut App) {
+    let theme = &app.theme;
     let area = f.area();
     let popup = centered_rect(60, 28, area);
     f.render_widget(Clear, popup);
 
-    let block = Block::default().borders(Borders::ALL).title(" Login ");
+    let block = Block::default()
+        .borders(Borders::ALL)
+        .border_style(Style::default().fg(theme.border))
+        .title(" Login ");
     let inner = block.inner(popup);
     f.render_widget(block, popup);
 
     let login = &mut app.login_state;
 
     if login.is_signing_in() {
-        draw_signing_in(f, inner, login);
+        draw_signing_in(f, inner, login, theme);
         return;
     }
 
     let chunks = Layout::vertical([
-        Constraint::Length(1), // spacer
-        Constraint::Length(1), // status line
-        Constraint::Length(1), // spacer
-        Constraint::Min(5),    // accounts list
-        Constraint::Length(1), // spacer
-        Constraint::Length(3), // buttons
-        Constraint::Length(1), // status msg
-    ])
-    .split(inner);
+        Constraint::Length(1),
+        Constraint::Length(1),
+        Constraint::Length(1),
+        Constraint::Min(5),
+        Constraint::Length(1),
+        Constraint::Length(3),
+        Constraint::Length(1),
+    ]).split(inner);
 
     let (status, color) = if let Some(active) = login.active() {
         (format!("Login as \"{}\"", active.name), Color::Green)
@@ -389,11 +369,10 @@ pub fn draw(f: &mut Frame, app: &mut App) {
         chunks[1],
     );
 
-    // Render accounts list
     if login.accounts.is_empty() {
         f.render_widget(
             Paragraph::new("No accounts yet.").alignment(Alignment::Center)
-                .style(Style::default().fg(Color::DarkGray)),
+                .style(Style::default().fg(theme.muted)),
             chunks[3],
         );
     } else {
@@ -401,12 +380,12 @@ pub fn draw(f: &mut Frame, app: &mut App) {
             let star = if a.selected { "*" } else { " " };
             let state = a.authentication.as_ref().map(|x| x.state.as_str()).unwrap_or("unknown");
             let text = format!(" {} {} ({})", star, a.name, state);
-            let style = if i == login.selected {
-                Style::default().fg(Color::Black).bg(Color::Green).add_modifier(Modifier::BOLD)
+            let style = if login.focus == LoginFocus::Accounts && i == login.selected {
+                Style::default().fg(theme.accent_text).bg(theme.accent).add_modifier(Modifier::BOLD)
             } else if a.selected {
                 Style::default().fg(Color::Green)
             } else {
-                Style::default().fg(Color::White)
+                Style::default().fg(theme.fg)
             };
             ListItem::new(Line::from(Span::styled(text, style)))
         }).collect();
@@ -417,21 +396,18 @@ pub fn draw(f: &mut Frame, app: &mut App) {
         f.render_stateful_widget(list, chunks[3], &mut st);
     }
 
-    // Render buttons
     let btn_layout = Layout::horizontal([
         Constraint::Length(12), Constraint::Length(12), Constraint::Length(12), Constraint::Min(0)
     ]).split(chunks[5]);
 
-    let btn_start = login.accounts.len();
     for (i, &b) in login.buttons.iter().enumerate() {
         if i >= btn_layout.len() { break; }
-        let global_idx = btn_start + i;
-        let is_selected = global_idx == login.selected;
+        let is_selected = login.focus == LoginFocus::Buttons && login.btn_selected == i;
         let btn_text = if is_selected { format!("[ {} ]", b) } else { format!("  {}  ", b) };
         let style = if is_selected {
-            Style::default().fg(Color::Black).bg(Color::Cyan).add_modifier(Modifier::BOLD)
+            Style::default().fg(theme.accent_text).bg(theme.accent).add_modifier(Modifier::BOLD)
         } else {
-            Style::default().fg(Color::Cyan)
+            Style::default().fg(theme.accent)
         };
         f.render_widget(Paragraph::new(btn_text).alignment(Alignment::Center).style(style), btn_layout[i]);
     }
@@ -445,37 +421,37 @@ pub fn draw(f: &mut Frame, app: &mut App) {
     }
 }
 
-fn draw_signing_in(f: &mut Frame, area: Rect, login: &mut LoginState) {
+fn draw_signing_in(f: &mut Frame, area: Rect, login: &mut LoginState, theme: &crate::Theme) {
     let mut text = vec![
         Line::from(""),
         Line::from(Span::styled("Sign-in in progress…", Style::default().fg(Color::Yellow).add_modifier(Modifier::BOLD))),
         Line::from(""),
-        Line::from(Span::styled("Open this URL in your browser:", Style::default().fg(Color::DarkGray))),
+        Line::from(Span::styled("Open this URL in your browser:", Style::default().fg(theme.muted))),
         Line::from(""),
     ];
 
     if let Some(url) = &login.verification_url {
-        text.push(Line::from(Span::styled(url.clone(), Style::default().fg(Color::Cyan).add_modifier(Modifier::UNDERLINED))));
+        text.push(Line::from(Span::styled(url.clone(), Style::default().fg(theme.accent).add_modifier(Modifier::UNDERLINED))));
         let url_rect = Rect { x: area.x, y: area.y + 5, width: area.width, height: 1 };
         login.url_rect = Some(url_rect);
     } else {
-        text.push(Line::from(Span::styled("(waiting for launcher to print URL…)", Style::default().fg(Color::DarkGray))));
+        text.push(Line::from(Span::styled("(waiting for launcher to print URL…)", Style::default().fg(theme.muted))));
     }
 
     text.push(Line::from(""));
-    text.push(Line::from(Span::styled("Then enter the code:", Style::default().fg(Color::DarkGray))));
+    text.push(Line::from(Span::styled("Then enter the code:", Style::default().fg(theme.muted))));
     text.push(Line::from(""));
 
     if let Some(code) = &login.device_code {
         text.push(Line::from(Span::styled(code.clone(), Style::default().fg(Color::Green).add_modifier(Modifier::BOLD))));
     } else {
-        text.push(Line::from(Span::styled("(waiting for launcher to print code…)", Style::default().fg(Color::DarkGray))));
+        text.push(Line::from(Span::styled("(waiting for launcher to print code…)", Style::default().fg(theme.muted))));
     }
 
     text.push(Line::from(""));
-    text.push(Line::from(Span::styled("Complete the sign-in, then wait.", Style::default().fg(Color::DarkGray))));
+    text.push(Line::from(Span::styled("Complete the sign-in, then wait.", Style::default().fg(theme.muted))));
     text.push(Line::from(""));
-    text.push(Line::from(Span::styled("(Click the URL to open it)", Style::default().fg(Color::DarkGray))));
+    text.push(Line::from(Span::styled("(Click the URL to open it)", Style::default().fg(theme.muted))));
 
     let p = Paragraph::new(text).alignment(Alignment::Center).wrap(Wrap { trim: true });
     f.render_widget(p, area);

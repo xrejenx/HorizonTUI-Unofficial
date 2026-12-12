@@ -23,7 +23,7 @@ pub struct BootState {
     pub selected_path: usize,
     pub input_mode: bool,
     pub input_buffer: String,
-    pub bytes: Option<(u64, u64)>, // (current, total)
+    pub bytes: Option<(u64, u64)>,
 }
 
 impl Default for BootState {

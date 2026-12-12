@@ -1,5 +1,6 @@
 // src/main.rs
 mod login;
+mod mainmenu;
 mod tui;
 
 use crossterm::{
@@ -9,7 +10,10 @@ use crossterm::{
     },
     execute,
 };
-use ratatui::DefaultTerminal;
+use ratatui::{
+    style::Color,
+    DefaultTerminal,
+};
 use std::fs;
 use std::io::{stdout, Read, Write};
 use std::path::PathBuf;
@@ -23,7 +27,32 @@ const TUI_VERSION_FILE: &str = ".version.txt";
 const USER_AGENT: &str = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36";
 
 // ─────────────────────────────────────────────────────────────
-// App
+// Theme Configuration
+// ─────────────────────────────────────────────────────────────
+pub struct Theme {
+    pub bg: Color,
+    pub fg: Color,
+    pub accent: Color,
+    pub accent_text: Color,
+    pub muted: Color,
+    pub border: Color,
+}
+
+impl Default for Theme {
+    fn default() -> Self {
+        Self {
+            bg: Color::Rgb(15, 14, 26),      // Dark background
+            fg: Color::Rgb(244, 242, 255),   // Light text
+            accent: Color::Rgb(118, 86, 250),// Purple accent
+            accent_text: Color::Black,
+            muted: Color::Rgb(165, 159, 198),
+            border: Color::Rgb(35, 28, 74),
+        }
+    }
+}
+
+// ─────────────────────────────────────────────────────────────
+// App State
 // ─────────────────────────────────────────────────────────────
 #[derive(PartialEq, Clone, Copy)]
 pub enum AppScreen {
@@ -35,10 +64,19 @@ pub struct App {
     pub screen: AppScreen,
     pub launcher_path: Option<PathBuf>,
     pub login_state: login::LoginState,
+    pub menu_state: mainmenu::MainMenuState,
     pub base_dir: PathBuf,
     pub zip_dir: PathBuf,
     pub log_dir: PathBuf,
     pub session_log: Option<fs::File>,
+    pub should_quit: bool,
+    pub theme: Theme,
+}
+
+impl App {
+    pub fn quit(&mut self) {
+        self.should_quit = true;
+    }
 }
 
 // ─────────────────────────────────────────────────────────────
@@ -61,7 +99,6 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         let _ = fs::create_dir_all(&zip_dir);
         let _ = fs::create_dir_all(&log_dir);
 
-        // Generate date string (DD-MM-YY_HH-MM-SS) for log file
         let now = std::time::SystemTime::now()
             .duration_since(std::time::UNIX_EPOCH)
             .unwrap()
@@ -79,10 +116,13 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             screen: AppScreen::Login,
             launcher_path: None,
             login_state: login::LoginState::default(),
+            menu_state: mainmenu::MainMenuState::default(),
             base_dir,
             zip_dir,
             log_dir,
             session_log,
+            should_quit: false,
+            theme: Theme::default(),
         };
 
         run_boot(&mut terminal, &mut app)?;
@@ -94,7 +134,6 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         Ok(())
     })();
 
-    // Cleanup
     let _ = execute!(stdout(), DisableMouseCapture);
     ratatui::restore();
     let _ = execute!(stdout(), crossterm::terminal::Clear(crossterm::terminal::ClearType::All));
@@ -321,10 +360,10 @@ fn download_launcher(boot: &mut BootState, terminal: &mut DefaultTerminal, app: 
         .map_err(|e| format!("API error: {}", e))?;
     let body = resp.into_string().map_err(|e| format!("Read error: {}", e))?;
 
-    // 2. Find the latest release tagged as a launcher (tag starts with "launcher-v" or "launcher@")
+    // 2. Find the latest release tagged as a launcher
     let release = extract_launcher_release(&body).ok_or("No launcher release found")?;
 
-    // 3. Find the correct Linux asset (tar.gz preferred, then AppImage)
+    // 3. Find the correct Linux asset
     let asset_url = extract_linux_asset(&release).ok_or("No Linux asset found in release")?;
 
     boot.status = format!("Downloading from: {}", asset_url);
@@ -371,15 +410,12 @@ fn download_launcher(boot: &mut BootState, terminal: &mut DefaultTerminal, app: 
     terminal.draw(|f| tui::draw(f, boot)).ok();
 
     let dest = app.base_dir.clone();
-    // Try tar.gz first
     if tmp_path.extension().and_then(|s| s.to_str()) == Some("gz") {
         let _ = Command::new("tar").arg("-xf").arg(&tmp_path).arg("-C").arg(&dest).status();
     } else {
-        // Assume AppImage (just move it)
         let _ = fs::rename(&tmp_path, &exe_path);
     }
 
-    // Find the launcher binary and move it to the expected location
     if let Ok(entries) = fs::read_dir(&dest) {
         for entry in entries.flatten() {
             let p = entry.path();
@@ -390,7 +426,6 @@ fn download_launcher(boot: &mut BootState, terminal: &mut DefaultTerminal, app: 
         }
     }
 
-    // Make executable
     #[cfg(unix)]
     {
         use std::os::unix::fs::PermissionsExt;
@@ -406,10 +441,7 @@ fn download_launcher(boot: &mut BootState, terminal: &mut DefaultTerminal, app: 
     Ok(())
 }
 
-// Helper: parse GitHub API JSON to find latest launcher release
 fn extract_launcher_release(json: &str) -> Option<String> {
-    // Simple string search for the first release with tag_name containing "launcher"
-    // The JSON is an array of releases; we look for "tag_name": "launcher-v..." or "launcher@..."
     let mut start = 0;
     while let Some(pos) = json[start..].find("\"tag_name\"") {
         let abs_pos = start + pos;
@@ -421,8 +453,6 @@ fn extract_launcher_release(json: &str) -> Option<String> {
                 if let Some(end_quote) = inner.find('"') {
                     let tag = &inner[..end_quote];
                     if tag.starts_with("launcher-v") || tag.starts_with("launcher@") {
-                        // Return the whole release object string (from this tag to the end of the object)
-                        // This is a simplification; in production, use serde_json.
                         return Some(rest.to_string());
                     }
                 }
@@ -433,10 +463,7 @@ fn extract_launcher_release(json: &str) -> Option<String> {
     None
 }
 
-// Helper: find the Linux asset URL in a release JSON string
 fn extract_linux_asset(release_json: &str) -> Option<String> {
-    // Look for "browser_download_url": "https://...horizon-launcher-linux-x86_64.tar.gz"
-    // or "...AppImage"
     let patterns = [
         "horizon-launcher-linux-x86_64.tar.gz",
         "horizon-launcher-linux-x86_64.AppImage",
@@ -444,7 +471,6 @@ fn extract_linux_asset(release_json: &str) -> Option<String> {
     ];
     for pattern in patterns {
         if let Some(pos) = release_json.find(pattern) {
-            // Find the URL start (go backwards to "https://")
             let before = &release_json[..pos];
             if let Some(url_start) = before.rfind("https://") {
                 let url_end = release_json[pos..].find('"').unwrap_or(pos);
@@ -469,7 +495,7 @@ fn run_main_loop(
         app.login_state.refresh(&p, &app.log_dir, &mut app.session_log);
     }
 
-    loop {
+    while !app.should_quit {
         if app.login_state.poll_sign_in() {
             if let Some(p) = app.launcher_path.clone() {
                 app.login_state.finish_sign_in(&p, &app.log_dir, &mut app.session_log);
@@ -478,57 +504,87 @@ fn run_main_loop(
 
         terminal.draw(|f| match app.screen {
             AppScreen::Login => login::draw(f, app),
-            AppScreen::MainMenu => {}
+            AppScreen::MainMenu => mainmenu::draw(f, app),
         })?;
 
         if !event::poll(Duration::from_millis(100))? { continue; }
 
         match event::read()? {
             Event::Key(k) if k.kind == KeyEventKind::Press => {
-                if app.login_state.is_signing_in() {
-                    if matches!(k.code, KeyCode::Char('q') | KeyCode::Esc) { return Ok(()); }
-                    continue;
-                }
-
-                let launcher = match app.launcher_path.clone() {
-                    Some(p) => p,
-                    None => return Ok(()),
-                };
-                let log_dir = app.log_dir.clone();
-
-                match k.code {
-                    KeyCode::Char('q') | KeyCode::Esc => return Ok(()),
-                    KeyCode::Down | KeyCode::Char('j') => app.login_state.move_down(),
-                    KeyCode::Up | KeyCode::Char('k') => app.login_state.move_up(),
-                    KeyCode::Char('l') | KeyCode::Char('L') => {
-                        let _ = app.login_state.start_sign_in(&launcher, &log_dir, &mut app.session_log);
-                    }
-                    KeyCode::Char('s') | KeyCode::Char('S') => {
-                        let _ = app.login_state.start_sign_in(&launcher, &log_dir, &mut app.session_log);
-                    }
-                    KeyCode::Char('c') | KeyCode::Char('C') => {
-                        if app.login_state.is_logged_in() {
-                            app.login_state.status = "Proceeding to main menu…".into();
+                match app.screen {
+                    AppScreen::Login => {
+                        if app.login_state.is_signing_in() {
+                            if matches!(k.code, KeyCode::Char('q') | KeyCode::Esc) { return Ok(()); }
+                            continue;
+                        }
+                        let launcher = match app.launcher_path.clone() {
+                            Some(p) => p,
+                            None => return Ok(()),
+                        };
+                        let log_dir = app.log_dir.clone();
+                        match k.code {
+                            KeyCode::Char('q') | KeyCode::Esc => return Ok(()),
+                            KeyCode::Tab => app.login_state.toggle_focus(),
+                            KeyCode::Down | KeyCode::Char('j') => app.login_state.move_down(),
+                            KeyCode::Up | KeyCode::Char('k') => app.login_state.move_up(),
+                            KeyCode::Enter => {
+                                if app.login_state.focus == login::LoginFocus::Accounts {
+                                    if app.login_state.accounts.is_empty() {
+                                        let _ = app.login_state.start_sign_in(&launcher, &log_dir, &mut app.session_log);
+                                    } else {
+                                        let name = app.login_state.accounts[app.login_state.selected].name.clone();
+                                        if let Err(e) = app.login_state.select_account(&launcher, &name, &log_dir, &mut app.session_log) {
+                                            app.login_state.status = format!("Failed: {}", e);
+                                        } else {
+                                            app.login_state.status = format!("Switched to {}", name);
+                                        }
+                                    }
+                                } else {
+                                    match app.login_state.btn_selected {
+                                        0 => { let _ = app.login_state.start_sign_in(&launcher, &log_dir, &mut app.session_log); }
+                                        1 => { let _ = app.login_state.start_sign_in(&launcher, &log_dir, &mut app.session_log); }
+                                        2 => { 
+                                            if app.login_state.is_logged_in() { 
+                                                app.screen = AppScreen::MainMenu; 
+                                                if let Some(p) = app.launcher_path.clone() {
+                                                    app.menu_state.refresh(&p);
+                                                }
+                                            }
+                                        }
+                                        3 => return Ok(()),
+                                        _ => {}
+                                    }
+                                }
+                            }
+                            _ => {}
                         }
                     }
-                    KeyCode::Enter => {
-                        app.login_state.trigger_selected(&launcher, &log_dir, &mut app.session_log);
+                    AppScreen::MainMenu => {
+                        mainmenu::handle_key(app, k.code);
                     }
-                    _ => {}
                 }
             }
             Event::Mouse(m) => match m.kind {
-                MouseEventKind::ScrollDown => app.login_state.move_down(),
-                MouseEventKind::ScrollUp => app.login_state.move_up(),
+                MouseEventKind::ScrollDown => {
+                    if app.screen == AppScreen::Login { app.login_state.move_down(); }
+                }
+                MouseEventKind::ScrollUp => {
+                    if app.screen == AppScreen::Login { app.login_state.move_up(); }
+                }
                 MouseEventKind::Down(crossterm::event::MouseButton::Left) => {
                     let launcher = app.launcher_path.clone().unwrap_or_default();
-                    app.login_state.handle_click(m.column, m.row, &launcher, &app.log_dir);
+                    if app.screen == AppScreen::Login {
+                        app.login_state.handle_click(m.column, m.row, &launcher, &app.log_dir);
+                    } else {
+                        mainmenu::handle_click(app, m.column, m.row);
+                    }
                 }
                 _ => {}
             },
             _ => {}
         }
     }
+    Ok(())
 }
 
 fn search_launchers(base: PathBuf) -> Vec<PathBuf> {
