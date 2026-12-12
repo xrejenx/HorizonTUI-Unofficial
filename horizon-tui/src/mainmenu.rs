@@ -3,7 +3,7 @@ use ratatui::{
     layout::{Alignment, Constraint, Layout, Rect},
     style::{Color, Modifier, Style},
     text::{Line, Span},
-    widgets::{Block, Borders, List, ListItem, ListState, Paragraph},
+    widgets::{Block, Borders, Clear, List, ListItem, ListState, Paragraph},
     Frame,
 };
 use crossterm::event::KeyCode;
@@ -135,7 +135,6 @@ impl MainMenuState {
         let (tx, rx) = mpsc::channel::<RefreshMsg>();
 
         thread::spawn(move || {
-            // 1. Fetch Instances via launcher
             let mut instances = Vec::new();
             if let Ok(out) = Command::new(&launcher).args(["instance", "list"]).output() {
                 let text = String::from_utf8_lossy(&out.stdout);
@@ -148,7 +147,6 @@ impl MainMenuState {
             }
             let _ = tx.send(RefreshMsg::Instances(instances));
 
-            // 2. Load initial folder contents (defaults to generic base_dir if no instance selected)
             let content = load_folder_content(&base_dir, None, SubTab::Mods);
             let _ = tx.send(RefreshMsg::Content(content));
 
@@ -158,7 +156,7 @@ impl MainMenuState {
         self.rx = Some(rx);
     }
 
-    pub fn load_sub_tab(&mut self, launcher: &Path, base_dir: &Path) {
+    pub fn load_sub_tab(&mut self, _launcher: &Path, base_dir: &Path) {
         if self.rx.is_some() { return; }
         self.loading = true;
         self.content_list.clear();
@@ -206,12 +204,24 @@ impl MainMenuState {
 }
 
 fn load_folder_content(base_dir: &Path, inst_name: Option<&str>, sub_tab: SubTab) -> Vec<String> {
-    // Determine the instance path. If no instance selected, try generic .minecraft in base_dir.
     let mut target_path = base_dir.to_path_buf();
     if let Some(name) = inst_name {
-        let inst_path = base_dir.join("instances").join(name);
-        if inst_path.exists() {
-            target_path = inst_path;
+        // Search common Horizon/Minecraft folder locations
+        let home = std::env::var("HOME").unwrap_or_default();
+        let appdata = std::env::var("APPDATA").unwrap_or_default();
+        
+        let paths_to_try = [
+            base_dir.join("instances").join(name),
+            base_dir.join(".minecraft").join("instances").join(name),
+            PathBuf::from(&home).join(".local/share/horizon/instances").join(name),
+            PathBuf::from(&appdata).join("horizon/instances").join(name),
+        ];
+        
+        for p in paths_to_try {
+            if p.exists() {
+                target_path = p;
+                break;
+            }
         }
     }
 
@@ -301,7 +311,6 @@ pub fn handle_scroll(app: &mut App, delta: i32) {
 }
 
 pub fn handle_click(app: &mut App, x: u16, y: u16) {
-    // Top Tabs
     for (i, rect) in app.menu_state.tab_rects.iter().enumerate() {
         if x >= rect.x && x < rect.x + rect.width && y >= rect.y && y < rect.y + rect.height {
             let tabs = Tab::all();
@@ -309,7 +318,6 @@ pub fn handle_click(app: &mut App, x: u16, y: u16) {
             return;
         }
     }
-    // Sub Tabs
     for (i, rect) in app.menu_state.sub_tab_rects.iter().enumerate() {
         if x >= rect.x && x < rect.x + rect.width && y >= rect.y && y < rect.y + rect.height {
             let sub_tabs = SubTab::all();
@@ -322,7 +330,6 @@ pub fn handle_click(app: &mut App, x: u16, y: u16) {
             return;
         }
     }
-    // Instances
     for (i, rect) in app.menu_state.instance_rects.iter().enumerate() {
         if x >= rect.x && x < rect.x + rect.width && y >= rect.y && y < rect.y + rect.height {
             app.menu_state.selected_instance = i;
@@ -341,21 +348,21 @@ pub fn draw(f: &mut Frame, app: &mut App) {
     let theme = &app.theme;
     let area = f.area();
 
-    // Global background
-    f.render_widget(Block::default().style(Style::default().bg(theme.bg)), area);
+    // Full-screen popup with BIOS border
+    let popup = centered_rect(85, 85, area);
+    f.render_widget(Clear, popup);
 
-    // Outer border framing the app
-    let app_block = Block::default()
+    let block = Block::default()
         .borders(Borders::ALL)
         .border_style(Style::default().fg(theme.border))
-        .title(Span::styled(" Horizon Launcher ", Style::default().fg(theme.fg).add_modifier(Modifier::BOLD)))
+        .title(Span::styled("-[ Horizon Launcher ]---", Style::default().fg(theme.accent)))
         .title_alignment(Alignment::Left);
     
-    let inner_area = app_block.inner(area);
-    f.render_widget(app_block, area);
+    let inner_area = block.inner(popup);
+    f.render_widget(block, popup);
 
     let chunks = Layout::horizontal([
-        Constraint::Length(35), // Sidebar
+        Constraint::Length(30), // Sidebar
         Constraint::Min(0),     // Main content
     ]).split(inner_area);
 
@@ -372,8 +379,8 @@ pub fn draw(f: &mut Frame, app: &mut App) {
     ]).split(side_inner);
 
     f.render_widget(
-        Paragraph::new(" INSTANCES ")
-            .style(Style::default().fg(theme.muted).add_modifier(Modifier::BOLD)),
+        Paragraph::new("-[ INSTANCES ]---")
+            .style(Style::default().fg(theme.fg)),
         sidebar_chunks[0],
     );
 
@@ -392,7 +399,7 @@ pub fn draw(f: &mut Frame, app: &mut App) {
         let instance_items: Vec<ListItem> = app.menu_state.instances.iter().enumerate().map(|(i, inst)| {
             let is_selected = i == app.menu_state.selected_instance;
             let style = if is_selected {
-                Style::default().fg(theme.accent_text).bg(theme.accent)
+                Style::default().fg(theme.fg).add_modifier(Modifier::REVERSED)
             } else {
                 Style::default().fg(theme.fg)
             };
@@ -416,103 +423,91 @@ pub fn draw(f: &mut Frame, app: &mut App) {
     // ── Main Area ───────────────────────────────────────────
     let main_area = chunks[1];
     let main_chunks = Layout::vertical([
-        Constraint::Length(3), // Top tabs
+        Constraint::Length(2), // Top tabs
         Constraint::Length(4), // Title & Buttons
         Constraint::Length(2), // Sub tabs
         Constraint::Min(0),    // Content list
     ]).split(main_area);
 
     // 1. Top Tabs
-    let top_bar_layout = Layout::horizontal([
-        Constraint::Length(14), Constraint::Length(14), Constraint::Length(14),
-        Constraint::Length(14), Constraint::Length(14), Constraint::Length(14),
-        Constraint::Min(0),
-    ]).split(main_chunks[0]);
-
+    let mut tab_spans = Vec::new();
     app.menu_state.tab_rects.clear();
-    for (i, tab) in Tab::all().iter().enumerate() {
-        if i >= top_bar_layout.len() { break; }
-        let is_active = app.menu_state.tab == *tab;
-        app.menu_state.tab_rects.push(top_bar_layout[i]);
-        
-        let text = if is_active {
-            format!("-[ {} ]---", tab.label())
+    
+    let mut current_x = main_chunks[0].x;
+    for tab in Tab::all() {
+        let text = if app.menu_state.tab == tab {
+            format!("-[ {} ]-", tab.label())
         } else {
             format!("  {}  ", tab.label())
         };
         
-        let style = if is_active {
+        let style = if app.menu_state.tab == tab {
             Style::default().fg(theme.fg).add_modifier(Modifier::BOLD)
         } else {
             Style::default().fg(theme.muted)
         };
+        
+        let width = text.len() as u16;
+        app.menu_state.tab_rects.push(Rect { x: current_x, y: main_chunks[0].y, width, height: 1 });
+        current_x += width;
 
-        f.render_widget(
-            Paragraph::new(text).alignment(Alignment::Center).style(style),
-            top_bar_layout[i],
-        );
+        tab_spans.push(Span::styled(text, style));
     }
+    f.render_widget(Paragraph::new(Line::from(tab_spans)), main_chunks[0]);
 
-    // 2. Title & Action Buttons (Prepare & Play)
-    if app.menu_state.tab == Tab::Home || app.menu_state.tab == Tab::Versions {
-        let title_chunks = Layout::horizontal([
-            Constraint::Min(20),
-            Constraint::Length(25), // Prepare & Play
-        ]).split(main_chunks[1]);
+    // 2. Title & Action Buttons
+    let title_chunks = Layout::horizontal([
+        Constraint::Min(20),
+        Constraint::Length(25), // Prepare & Play
+    ]).split(main_chunks[1]);
 
-        f.render_widget(
-            Paragraph::new(" Horizon\n You haven't played this yet. Press Play to start.")
-                .style(Style::default().fg(theme.fg))
-                .alignment(Alignment::Left),
-            title_chunks[0]
-        );
+    f.render_widget(
+        Paragraph::new(" Horizon\n You haven't played this yet. Press Play to start.")
+            .style(Style::default().fg(theme.fg))
+            .alignment(Alignment::Left),
+        title_chunks[0]
+    );
 
-        // Fake Action Button
-        let btn_area = Layout::horizontal([
-            Constraint::Min(0),
-            Constraint::Length(18),
-        ]).split(title_chunks[1])[1];
+    // Fake Action Button
+    let btn_area = Layout::horizontal([
+        Constraint::Min(0),
+        Constraint::Length(20),
+    ]).split(title_chunks[1])[1];
 
-        f.render_widget(
-            Paragraph::new(" Prepare & play ")
-                .alignment(Alignment::Center)
-                .style(Style::default().fg(theme.accent_text).bg(theme.accent).add_modifier(Modifier::BOLD)),
-            Rect { x: btn_area.x, y: btn_area.y + 1, width: btn_area.width, height: 1 }
-        );
-    }
+    f.render_widget(
+        Paragraph::new(" [ Prepare & play ] ")
+            .alignment(Alignment::Center)
+            .style(Style::default().fg(theme.fg).add_modifier(Modifier::REVERSED)),
+        Rect { x: btn_area.x, y: btn_area.y + 1, width: btn_area.width, height: 1 }
+    );
 
     // 3. Sub Tabs
-    let sub_tab_layout = Layout::horizontal([
-        Constraint::Length(18), Constraint::Length(12), Constraint::Length(16),
-        Constraint::Length(16), Constraint::Length(12), Constraint::Length(14),
-        Constraint::Min(0),
-    ]).split(main_chunks[2]);
-
+    let mut sub_spans = Vec::new();
     app.menu_state.sub_tab_rects.clear();
-    for (i, st) in SubTab::all().iter().enumerate() {
-        if i >= sub_tab_layout.len() { break; }
-        let is_active = app.menu_state.sub_tab == *st;
-        app.menu_state.sub_tab_rects.push(sub_tab_layout[i]);
-
-        let text = if is_active {
-            format!("== {} ==", st.label())
+    
+    let mut curr_sub_x = main_chunks[2].x;
+    for st in SubTab::all() {
+        let text = if app.menu_state.sub_tab == st {
+            format!("=[ {} ]=", st.label())
         } else {
             format!("  {}  ", st.label())
         };
-
-        let style = if is_active {
-            Style::default().fg(theme.fg).add_modifier(Modifier::BOLD)
+        
+        let style = if app.menu_state.sub_tab == st {
+            Style::default().fg(theme.accent).add_modifier(Modifier::BOLD)
         } else {
             Style::default().fg(theme.muted)
         };
+        
+        let width = text.len() as u16;
+        app.menu_state.sub_tab_rects.push(Rect { x: curr_sub_x, y: main_chunks[2].y, width, height: 1 });
+        curr_sub_x += width;
 
-        f.render_widget(
-            Paragraph::new(text).alignment(Alignment::Center).style(style),
-            sub_tab_layout[i],
-        );
+        sub_spans.push(Span::styled(text, style));
     }
+    f.render_widget(Paragraph::new(Line::from(sub_spans)), main_chunks[2]);
 
-    // 4. Content
+    // 4. Content List
     if app.menu_state.loading && app.menu_state.content_list.is_empty() {
         f.render_widget(
             Paragraph::new(" Loading directory…").style(Style::default().fg(theme.muted)),
@@ -528,7 +523,7 @@ pub fn draw(f: &mut Frame, app: &mut App) {
         let content_items: Vec<ListItem> = app.menu_state.content_list.iter().enumerate().map(|(i, item)| {
             let is_selected = i == app.menu_state.selected_content;
             let style = if is_selected {
-                Style::default().fg(theme.accent_text).bg(theme.accent)
+                Style::default().fg(theme.fg).add_modifier(Modifier::REVERSED)
             } else {
                 Style::default().fg(theme.fg)
             };
@@ -539,4 +534,17 @@ pub fn draw(f: &mut Frame, app: &mut App) {
         list_state.select(Some(app.menu_state.selected_content));
         f.render_stateful_widget(List::new(content_items), main_chunks[3], &mut list_state);
     }
+}
+
+fn centered_rect(px: u16, py: u16, r: Rect) -> Rect {
+    let v = Layout::vertical([
+        Constraint::Percentage((100 - py) / 2),
+        Constraint::Percentage(py),
+        Constraint::Percentage((100 - py) / 2),
+    ]).split(r);
+    Layout::horizontal([
+        Constraint::Percentage((100 - px) / 2),
+        Constraint::Percentage(px),
+        Constraint::Percentage((100 - px) / 2),
+    ]).split(v[1])[1]
 }

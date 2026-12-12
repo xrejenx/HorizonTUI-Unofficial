@@ -368,15 +368,14 @@ pub fn draw(f: &mut Frame, app: &mut App) {
     let theme = &app.theme;
     let area = f.area();
     
-    // Make the popup larger but not full-screen
-    let popup = centered_rect(70, 30, area);
+    // Small BIOS style popup
+    let popup = centered_rect(60, 20, area);
     f.render_widget(Clear, popup);
 
-    // Top-left label "Horizon Launcher"
     let block = Block::default()
         .borders(Borders::ALL)
         .border_style(Style::default().fg(theme.border))
-        .title(Span::styled(" Horizon Launcher ", Style::default().fg(theme.fg).add_modifier(Modifier::BOLD)))
+        .title(Span::styled("-[ Login ]---", Style::default().fg(theme.accent)))
         .title_alignment(Alignment::Left);
     
     let inner = block.inner(popup);
@@ -393,9 +392,9 @@ pub fn draw(f: &mut Frame, app: &mut App) {
         Constraint::Length(2),
         Constraint::Length(1),
         Constraint::Length(1),
-        Constraint::Min(5),
+        Constraint::Min(3),
         Constraint::Length(1),
-        Constraint::Length(3),
+        Constraint::Length(1),
         Constraint::Length(1),
     ]).split(inner);
 
@@ -406,7 +405,7 @@ pub fn draw(f: &mut Frame, app: &mut App) {
     };
     f.render_widget(
         Paragraph::new(status).alignment(Alignment::Center)
-            .style(Style::default().fg(color).add_modifier(Modifier::BOLD)),
+            .style(Style::default().fg(color)),
         chunks[1],
     );
 
@@ -422,7 +421,7 @@ pub fn draw(f: &mut Frame, app: &mut App) {
             let state = a.authentication.as_ref().map(|x| x.state.as_str()).unwrap_or("unknown");
             let text = format!(" {} {} ({})", star, a.name, state);
             let style = if login.focus == LoginFocus::Accounts && i == login.selected {
-                Style::default().fg(theme.accent_text).bg(theme.accent)
+                Style::default().fg(theme.fg).add_modifier(Modifier::REVERSED)
             } else if a.selected {
                 Style::default().fg(Color::Green)
             } else {
@@ -438,21 +437,21 @@ pub fn draw(f: &mut Frame, app: &mut App) {
     }
 
     let btn_layout = Layout::horizontal([
-        Constraint::Length(12), Constraint::Length(12), Constraint::Length(12), Constraint::Min(0)
+        Constraint::Length(10), Constraint::Length(10), Constraint::Length(10), Constraint::Min(0)
     ]).split(chunks[5]);
 
     for (i, &b) in login.buttons.iter().enumerate() {
         if i >= btn_layout.len() { break; }
         let is_selected = login.focus == LoginFocus::Buttons && login.btn_selected == i;
         
-        // Only the text itself carries the highlight background — no brackets
+        // Highlight the text ONLY, without brackets
         let line = if is_selected {
             Line::from(Span::styled(
                 b.to_string(),
-                Style::default().fg(theme.accent_text).bg(theme.accent).add_modifier(Modifier::BOLD),
+                Style::default().fg(theme.fg).add_modifier(Modifier::REVERSED),
             ))
         } else {
-            Line::from(Span::styled(b.to_string(), Style::default().fg(theme.fg)))
+            Line::from(Span::styled(b.to_string(), Style::default().fg(theme.muted)))
         };
 
         f.render_widget(Paragraph::new(line).alignment(Alignment::Center), btn_layout[i]);
@@ -470,7 +469,7 @@ pub fn draw(f: &mut Frame, app: &mut App) {
 fn draw_signing_in(f: &mut Frame, area: Rect, login: &mut LoginState, theme: &crate::Theme) {
     let mut text = vec![
         Line::from(""),
-        Line::from(Span::styled("Sign-in in progress…", Style::default().fg(Color::Yellow).add_modifier(Modifier::BOLD))),
+        Line::from(Span::styled("Sign-in in progress…", Style::default().fg(Color::Yellow))),
         Line::from(""),
         Line::from(Span::styled("Open this URL in your browser:", Style::default().fg(theme.muted))),
         Line::from(""),
@@ -478,7 +477,7 @@ fn draw_signing_in(f: &mut Frame, area: Rect, login: &mut LoginState, theme: &cr
 
     if let Some(url) = &login.verification_url {
         text.push(Line::from(Span::styled(url.clone(), Style::default().fg(theme.accent).add_modifier(Modifier::UNDERLINED))));
-        let url_rect = Rect { x: area.x, y: area.y + 5, width: area.width, height: 1 };
+        let url_rect = Rect { x: area.x, y: area.y + 4, width: area.width, height: 1 };
         login.url_rect = Some(url_rect);
     } else {
         text.push(Line::from(Span::styled("(waiting for launcher to print URL…)", Style::default().fg(theme.muted))));
@@ -489,15 +488,13 @@ fn draw_signing_in(f: &mut Frame, area: Rect, login: &mut LoginState, theme: &cr
     text.push(Line::from(""));
 
     if let Some(code) = &login.device_code {
-        text.push(Line::from(Span::styled(code.clone(), Style::default().fg(Color::Green).add_modifier(Modifier::BOLD))));
+        text.push(Line::from(Span::styled(code.clone(), Style::default().fg(Color::Green))));
     } else {
         text.push(Line::from(Span::styled("(waiting for launcher to print code…)", Style::default().fg(theme.muted))));
     }
 
     text.push(Line::from(""));
     text.push(Line::from(Span::styled("Complete the sign-in, then wait.", Style::default().fg(theme.muted))));
-    text.push(Line::from(""));
-    text.push(Line::from(Span::styled("(Click the URL to open it)", Style::default().fg(theme.muted))));
 
     let p = Paragraph::new(text).alignment(Alignment::Center).wrap(Wrap { trim: true });
     f.render_widget(p, area);

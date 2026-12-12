@@ -31,7 +31,7 @@ impl Default for BootState {
         Self {
             phase: BootPhase::InstallDeps,
             progress: 0.0,
-            status: "Checking dependencies…".into(),
+            status: "Checking dependencies...".into(),
             found_paths: Vec::new(),
             selected_path: 0,
             input_mode: false,
@@ -43,17 +43,23 @@ impl Default for BootState {
 
 pub fn draw(f: &mut Frame, state: &BootState) {
     let area = f.area();
-    let popup = centered_rect(60, 24, area);
+    // Small, fixed-size BIOS popup
+    let popup = centered_rect(60, 20, area);
     f.render_widget(Clear, popup);
 
     let title = match state.phase {
-        BootPhase::InstallDeps => " Installing Dependencies ",
-        BootPhase::TuiUpdate => " Updating Horizon TUI ",
-        BootPhase::LauncherUpdate => " Downloading Horizon Launcher ",
-        BootPhase::LauncherLocate => " Horizon Launcher Location ",
+        BootPhase::InstallDeps => "Installing Dependencies",
+        BootPhase::TuiUpdate => "Updating Horizon TUI",
+        BootPhase::LauncherUpdate => "Downloading Horizon Launcher",
+        BootPhase::LauncherLocate => "Horizon Launcher Location",
     };
 
-    let block = Block::default().borders(Borders::ALL).title(title);
+    let block = Block::default()
+        .borders(Borders::ALL)
+        .border_style(Style::default().fg(Color::Cyan))
+        .title(format!("-[ {} ]---", title))
+        .title_alignment(Alignment::Left);
+        
     let inner = block.inner(popup);
     f.render_widget(block, popup);
 
@@ -69,22 +75,21 @@ pub fn draw(f: &mut Frame, state: &BootState) {
 
 fn draw_progress(f: &mut Frame, area: Rect, state: &BootState) {
     let chunks = Layout::vertical([
-        Constraint::Length(1), // spacer
+        Constraint::Length(3), // spacer
         Constraint::Length(1), // status
-        Constraint::Length(1), // spacer
+        Constraint::Length(2), // spacer
         Constraint::Length(1), // percentage
-        Constraint::Length(1), // bytes
         Constraint::Min(0),
     ]).split(area);
 
     let status = Paragraph::new(state.status.clone())
         .alignment(Alignment::Center)
-        .style(Style::default().fg(Color::Yellow));
+        .style(Style::default().fg(Color::White));
     f.render_widget(status, chunks[1]);
 
     let percent = Paragraph::new(format!("{:.0}%", state.progress))
         .alignment(Alignment::Center)
-        .style(Style::default().fg(Color::Green).add_modifier(Modifier::BOLD));
+        .style(Style::default().fg(Color::Cyan));
     f.render_widget(percent, chunks[3]);
 
     if let Some((curr, total)) = state.bytes {
@@ -107,25 +112,25 @@ fn draw_locate(f: &mut Frame, area: Rect, state: &BootState) {
     ]).split(area);
 
     let status_text = if state.input_mode { "Enter path to horizon-launcher" } else { "Found launcher(s)" };
-    f.render_widget(Paragraph::new(status_text).alignment(Alignment::Center), chunks[1]);
+    f.render_widget(Paragraph::new(status_text).alignment(Alignment::Center).style(Style::default().fg(Color::White)), chunks[1]);
 
     if state.input_mode {
-        let input_block = Block::default().borders(Borders::ALL);
+        let input_block = Block::default().borders(Borders::ALL).border_style(Style::default().fg(Color::DarkGray));
         let input_inner = input_block.inner(chunks[3]);
         f.render_widget(input_block, chunks[3]);
         f.render_widget(Paragraph::new(state.input_buffer.clone()).style(Style::default().fg(Color::White)), input_inner);
     } else {
         let items: Vec<ListItem> = state.found_paths.iter().map(|p| ListItem::new(p.to_string_lossy().to_string())).collect();
         let list = List::new(items).highlight_style(
-            Style::default().bg(Color::DarkGray).add_modifier(Modifier::BOLD)
-        ).highlight_symbol(">> ");
+            Style::default().fg(Color::White).add_modifier(Modifier::REVERSED)
+        ).highlight_symbol("> ");
         let mut list_state = ListState::default();
         if !state.found_paths.is_empty() { list_state.select(Some(state.selected_path)); }
         f.render_stateful_widget(list, chunks[3], &mut list_state);
     }
 
-    let button_text = if state.input_mode { "[Done]" } else { "[Browse]  [Cancel]" };
-    f.render_widget(Paragraph::new(button_text).alignment(Alignment::Center), chunks[5]);
+    let button_text = if state.input_mode { "[ Done ]" } else { "[ Browse ]  [ Cancel ]" };
+    f.render_widget(Paragraph::new(button_text).alignment(Alignment::Center).style(Style::default().fg(Color::Cyan)), chunks[5]);
 }
 
 fn centered_rect(px: u16, py: u16, r: Rect) -> Rect {

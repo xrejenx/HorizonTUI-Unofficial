@@ -10,10 +10,7 @@ use crossterm::{
     },
     execute,
 };
-use ratatui::{
-    style::Color,
-    DefaultTerminal,
-};
+use ratatui::{style::Color, DefaultTerminal};
 use std::fs;
 use std::io::{stdout, Read, Write};
 use std::path::PathBuf;
@@ -27,28 +24,22 @@ const TUI_VERSION_FILE: &str = ".version.txt";
 const USER_AGENT: &str = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36";
 
 // ─────────────────────────────────────────────────────────────
-// Theme Configuration
+// Theme Configuration (Classic BIOS / DOS TUI Palette)
 // ─────────────────────────────────────────────────────────────
 pub struct Theme {
-    pub bg: Color,
     pub fg: Color,
     pub accent: Color,
-    pub accent_text: Color,
     pub muted: Color,
     pub border: Color,
-    pub panel_bg: Color,
 }
 
 impl Default for Theme {
     fn default() -> Self {
         Self {
-            bg: Color::Rgb(15, 15, 20),
-            fg: Color::Rgb(220, 220, 230),
-            accent: Color::Rgb(100, 120, 255),
-            accent_text: Color::Black,
-            muted: Color::Rgb(120, 120, 130),
-            border: Color::Rgb(50, 50, 60),
-            panel_bg: Color::Rgb(25, 25, 35),
+            fg: Color::White,
+            accent: Color::Cyan,
+            muted: Color::DarkGray,
+            border: Color::Cyan,
         }
     }
 }
@@ -195,14 +186,14 @@ fn run_boot(
     boot.phase = BootPhase::TuiUpdate;
     boot.progress = 0.0;
     boot.input_mode = false;
-    boot.status = "Checking TUI update…".into();
+    boot.status = "Checking TUI update...".into();
     terminal.draw(|f| tui::draw(f, &boot))?;
     let _ = tui_update(&mut boot, terminal);
 
     // ── Phase 3: Launcher Download ─────────────────────────
     boot.phase = BootPhase::LauncherUpdate;
     boot.progress = 0.0;
-    boot.status = "Checking Launcher…".into();
+    boot.status = "Checking Launcher...".into();
     terminal.draw(|f| tui::draw(f, &boot))?;
     let _ = download_launcher(&mut boot, terminal, app);
 
@@ -320,7 +311,7 @@ fn tui_update(boot: &mut BootState, terminal: &mut DefaultTerminal) -> Result<()
         return Ok(());
     }
 
-    boot.status = format!("Updating TUI {} → {}…", local, remote);
+    boot.status = format!("Updating TUI {} → {}...", local, remote);
     boot.progress = 0.0;
     terminal.draw(|f| tui::draw(f, boot)).ok();
 
@@ -364,7 +355,7 @@ fn download_launcher(boot: &mut BootState, terminal: &mut DefaultTerminal, app: 
     let release = extract_launcher_release(&body).ok_or("No launcher release found")?;
     let asset_url = extract_linux_asset(&release).ok_or("No Linux asset found in release")?;
 
-    boot.status = format!("Downloading from: {}", asset_url);
+    boot.status = format!("Downloading: {:.0}%", 0);
     boot.progress = 0.0;
     terminal.draw(|f| tui::draw(f, boot)).ok();
 
@@ -498,7 +489,6 @@ fn run_main_loop(
             }
         }
 
-        // Poll background menu refresh
         app.menu_state.poll_refresh();
 
         terminal.draw(|f| match app.screen {
