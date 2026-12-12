@@ -113,7 +113,8 @@ impl LoginState {
         match self.focus {
             LoginFocus::Accounts => {
                 if !self.accounts.is_empty() {
-                    self.selected = (self.selected + self.accounts.len() - 1) % self.accounts.len();
+                    self.selected =
+                        (self.selected + self.accounts.len() - 1) % self.accounts.len();
                 }
             }
             LoginFocus::Buttons => {
@@ -187,8 +188,15 @@ impl LoginState {
         }
     }
 
-    pub fn refresh(&mut self, launcher: &Path, _log_dir: &Path, session_log: &mut Option<fs::File>) {
-        let out = Command::new(launcher).args(["account", "list", "--json"]).output();
+    pub fn refresh(
+        &mut self,
+        launcher: &Path,
+        _log_dir: &Path,
+        session_log: &mut Option<fs::File>,
+    ) {
+        let out = Command::new(launcher)
+            .args(["account", "list", "--json"])
+            .output();
         if let Ok(o) = &out {
             if let Some(log) = session_log.as_mut() {
                 let _ = writeln!(log, "=== CMD: account list ===");
@@ -203,7 +211,9 @@ impl LoginState {
             match serde_json::from_str::<AccountListResponse>(stripped) {
                 Ok(resp) => {
                     self.accounts = resp.accounts;
-                    if self.selected >= self.accounts.len() { self.selected = 0; }
+                    if self.selected >= self.accounts.len() {
+                        self.selected = 0;
+                    }
                     self.status = if self.accounts.is_empty() {
                         "No accounts — press Login".into()
                     } else {
@@ -221,8 +231,15 @@ impl LoginState {
         }
     }
 
-    pub fn start_sign_in(&mut self, launcher: &Path, _log_dir: &Path, session_log: &mut Option<fs::File>) -> Result<(), String> {
-        if self.is_signing_in() { return Ok(()); }
+    pub fn start_sign_in(
+        &mut self,
+        launcher: &Path,
+        _log_dir: &Path,
+        session_log: &mut Option<fs::File>,
+    ) -> Result<(), String> {
+        if self.is_signing_in() {
+            return Ok(());
+        }
         let mut child: Child = Command::new(launcher)
             .args(["account", "sign-in"])
             .stdout(Stdio::piped())
@@ -234,7 +251,9 @@ impl LoginState {
         let stderr = child.stderr.take().ok_or("no stderr")?;
         let (tx, rx) = mpsc::channel::<SignInEvent>();
 
-        let log_out = session_log.as_ref().and_then(|f| f.try_clone().ok())
+        let log_out = session_log
+            .as_ref()
+            .and_then(|f| f.try_clone().ok())
             .map(|f| std::sync::Arc::new(std::sync::Mutex::new(f)));
         let log_err = log_out.clone();
 
@@ -269,7 +288,10 @@ impl LoginState {
         });
 
         self.sign_in = SignInState::Running {
-            rx, _waiter: waiter, output: String::new(), finished: None,
+            rx,
+            _waiter: waiter,
+            output: String::new(),
+            finished: None,
         };
         self.status = "Signing in…".into();
         Ok(())
@@ -277,7 +299,13 @@ impl LoginState {
 
     pub fn poll_sign_in(&mut self) -> bool {
         let mut finished = false;
-        if let SignInState::Running { rx, output, finished: fin, .. } = &mut self.sign_in {
+        if let SignInState::Running {
+            rx,
+            output,
+            finished: fin,
+            ..
+        } = &mut self.sign_in
+        {
             while let Ok(evt) = rx.try_recv() {
                 match evt {
                     SignInEvent::Line(s) => {
@@ -300,14 +328,28 @@ impl LoginState {
         finished
     }
 
-    pub fn finish_sign_in(&mut self, launcher: &Path, log_dir: &Path, session_log: &mut Option<fs::File>) {
+    pub fn finish_sign_in(
+        &mut self,
+        launcher: &Path,
+        log_dir: &Path,
+        session_log: &mut Option<fs::File>,
+    ) {
         self.sign_in = SignInState::Idle;
         self.refresh(launcher, log_dir, session_log);
     }
 
-    pub fn select_account(&mut self, launcher: &Path, name: &str, log_dir: &Path, session_log: &mut Option<fs::File>) -> Result<(), String> {
-        let out = Command::new(launcher).args(["account", "select", name]).output().map_err(|e| e.to_string())?;
-        
+    pub fn select_account(
+        &mut self,
+        launcher: &Path,
+        name: &str,
+        log_dir: &Path,
+        session_log: &mut Option<fs::File>,
+    ) -> Result<(), String> {
+        let out = Command::new(launcher)
+            .args(["account", "select", name])
+            .output()
+            .map_err(|e| e.to_string())?;
+
         if let Some(log) = session_log.as_mut() {
             let _ = writeln!(log, "=== CMD: account select {} ===", name);
             let _ = writeln!(log, "STATUS: {:?}", out.status);
@@ -392,7 +434,8 @@ pub fn draw(f: &mut Frame, app: &mut App) {
         Constraint::Length(1),
         Constraint::Length(3),
         Constraint::Length(1),
-    ]).split(inner);
+    ])
+    .split(inner);
 
     let (status, color) = if let Some(active) = login.active() {
         (format!("Login as \"{}\"", active.name), Color::Green)
@@ -400,31 +443,44 @@ pub fn draw(f: &mut Frame, app: &mut App) {
         ("Not logged in".to_string(), Color::Red)
     };
     f.render_widget(
-        Paragraph::new(status).alignment(Alignment::Center)
+        Paragraph::new(status)
+            .alignment(Alignment::Center)
             .style(Style::default().fg(color).add_modifier(Modifier::BOLD)),
         chunks[1],
     );
 
     if login.accounts.is_empty() {
         f.render_widget(
-            Paragraph::new("No accounts yet.").alignment(Alignment::Center)
+            Paragraph::new("No accounts yet.")
+                .alignment(Alignment::Center)
                 .style(Style::default().fg(theme.muted)),
             chunks[3],
         );
     } else {
-        let items: Vec<ListItem> = login.accounts.iter().enumerate().map(|(i, a)| {
-            let star = if a.selected { "*" } else { " " };
-            let state = a.authentication.as_ref().map(|x| x.state.as_str()).unwrap_or("unknown");
-            let text = format!(" {} {} ({})", star, a.name, state);
-            let style = if login.focus == LoginFocus::Accounts && i == login.selected {
-                Style::default().fg(theme.accent_text).bg(theme.accent).add_modifier(Modifier::BOLD)
-            } else if a.selected {
-                Style::default().fg(Color::Green)
-            } else {
-                Style::default().fg(theme.fg)
-            };
-            ListItem::new(Line::from(Span::styled(text, style)))
-        }).collect();
+        let items: Vec<ListItem> = login
+            .accounts
+            .iter()
+            .enumerate()
+            .map(|(i, a)| {
+                let star = if a.selected { "*" } else { " " };
+                let state = a
+                    .authentication
+                    .as_ref()
+                    .map(|x| x.state.as_str())
+                    .unwrap_or("unknown");
+                let text = format!(" {} {} ({})", star, a.name, state);
+                let style = if login.focus == LoginFocus::Accounts && i == login.selected {
+                    Style::default()
+                        .fg(theme.accent_text)
+                        .bg(theme.accent)
+                } else if a.selected {
+                    Style::default().fg(Color::Green)
+                } else {
+                    Style::default().fg(theme.fg)
+                };
+                ListItem::new(Line::from(Span::styled(text, style)))
+            })
+            .collect();
 
         let list = List::new(items);
         let mut st = ListState::default();
@@ -433,24 +489,42 @@ pub fn draw(f: &mut Frame, app: &mut App) {
     }
 
     let btn_layout = Layout::horizontal([
-        Constraint::Length(12), Constraint::Length(12), Constraint::Length(12), Constraint::Min(0)
-    ]).split(chunks[5]);
+        Constraint::Length(12),
+        Constraint::Length(12),
+        Constraint::Length(12),
+        Constraint::Min(0),
+    ])
+    .split(chunks[5]);
 
+    // Buttons: no brackets, only the label itself carries the highlight bg
     for (i, &b) in login.buttons.iter().enumerate() {
-        if i >= btn_layout.len() { break; }
+        if i >= btn_layout.len() {
+            break;
+        }
         let is_selected = login.focus == LoginFocus::Buttons && login.btn_selected == i;
-        let btn_text = if is_selected { format!("[ {} ]", b) } else { format!("  {}  ", b) };
-        let style = if is_selected {
-            Style::default().fg(theme.accent_text).bg(theme.accent).add_modifier(Modifier::BOLD)
+
+        let line = if is_selected {
+            Line::from(Span::styled(
+                b.to_string(),
+                Style::default()
+                    .fg(theme.accent_text)
+                    .bg(theme.accent)
+                    .add_modifier(Modifier::BOLD),
+            ))
         } else {
-            Style::default().fg(theme.accent)
+            Line::from(Span::styled(b.to_string(), Style::default().fg(theme.fg)))
         };
-        f.render_widget(Paragraph::new(btn_text).alignment(Alignment::Center).style(style), btn_layout[i]);
+
+        f.render_widget(
+            Paragraph::new(line).alignment(Alignment::Center),
+            btn_layout[i],
+        );
     }
 
     if !login.status.is_empty() {
         f.render_widget(
-            Paragraph::new(login.status.clone()).alignment(Alignment::Center)
+            Paragraph::new(login.status.clone())
+                .alignment(Alignment::Center)
                 .style(Style::default().fg(Color::Yellow)),
             chunks[6],
         );
@@ -460,36 +534,72 @@ pub fn draw(f: &mut Frame, app: &mut App) {
 fn draw_signing_in(f: &mut Frame, area: Rect, login: &mut LoginState, theme: &crate::Theme) {
     let mut text = vec![
         Line::from(""),
-        Line::from(Span::styled("Sign-in in progress…", Style::default().fg(Color::Yellow).add_modifier(Modifier::BOLD))),
+        Line::from(Span::styled(
+            "Sign-in in progress…",
+            Style::default().fg(Color::Yellow).add_modifier(Modifier::BOLD),
+        )),
         Line::from(""),
-        Line::from(Span::styled("Open this URL in your browser:", Style::default().fg(theme.muted))),
+        Line::from(Span::styled(
+            "Open this URL in your browser:",
+            Style::default().fg(theme.muted),
+        )),
         Line::from(""),
     ];
 
     if let Some(url) = &login.verification_url {
-        text.push(Line::from(Span::styled(url.clone(), Style::default().fg(theme.accent).add_modifier(Modifier::UNDERLINED))));
-        let url_rect = Rect { x: area.x, y: area.y + 5, width: area.width, height: 1 };
+        text.push(Line::from(Span::styled(
+            url.clone(),
+            Style::default()
+                .fg(theme.accent)
+                .add_modifier(Modifier::UNDERLINED),
+        )));
+        let url_rect = Rect {
+            x: area.x,
+            y: area.y + 5,
+            width: area.width,
+            height: 1,
+        };
         login.url_rect = Some(url_rect);
     } else {
-        text.push(Line::from(Span::styled("(waiting for launcher to print URL…)", Style::default().fg(theme.muted))));
+        text.push(Line::from(Span::styled(
+            "(waiting for launcher to print URL…)",
+            Style::default().fg(theme.muted),
+        )));
     }
 
     text.push(Line::from(""));
-    text.push(Line::from(Span::styled("Then enter the code:", Style::default().fg(theme.muted))));
+    text.push(Line::from(Span::styled(
+        "Then enter the code:",
+        Style::default().fg(theme.muted),
+    )));
     text.push(Line::from(""));
 
     if let Some(code) = &login.device_code {
-        text.push(Line::from(Span::styled(code.clone(), Style::default().fg(Color::Green).add_modifier(Modifier::BOLD))));
+        text.push(Line::from(Span::styled(
+            code.clone(),
+            Style::default().fg(Color::Green).add_modifier(Modifier::BOLD),
+        )));
     } else {
-        text.push(Line::from(Span::styled("(waiting for launcher to print code…)", Style::default().fg(theme.muted))));
+        text.push(Line::from(Span::styled(
+            "(waiting for launcher to print code…)",
+            Style::default().fg(theme.muted),
+        )));
     }
 
     text.push(Line::from(""));
-    text.push(Line::from(Span::styled("Complete the sign-in, then wait.", Style::default().fg(theme.muted))));
+    text.push(Line::from(Span::styled(
+        "Complete the sign-in, then wait.",
+        Style::default().fg(theme.muted),
+    )));
     text.push(Line::from(""));
-    text.push(Line::from(Span::styled("(Click the URL to open it)", Style::default().fg(theme.muted))));
+    text.push(Line::from(Span::styled(
+        "(Click the URL to open it)",
+        Style::default().fg(theme.muted),
+    )));
 
-    let p = Paragraph::new(text).alignment(Alignment::Center).wrap(Wrap { trim: true });
+    let p = Paragraph::new(text)
+        .alignment(Alignment::Center)
+        .wrap(Wrap { trim: true });
     f.render_widget(p, area);
 }
 
@@ -498,10 +608,12 @@ fn centered_rect(px: u16, py: u16, r: Rect) -> Rect {
         Constraint::Percentage((100 - py) / 2),
         Constraint::Percentage(py),
         Constraint::Percentage((100 - py) / 2),
-    ]).split(r);
+    ])
+    .split(r);
     Layout::horizontal([
         Constraint::Percentage((100 - px) / 2),
         Constraint::Percentage(px),
         Constraint::Percentage((100 - px) / 2),
-    ]).split(v[1])[1]
+    ])
+    .split(v[1])[1]
 }

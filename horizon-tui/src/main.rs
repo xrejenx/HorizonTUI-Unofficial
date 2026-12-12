@@ -10,10 +10,7 @@ use crossterm::{
     },
     execute,
 };
-use ratatui::{
-    style::Color,
-    DefaultTerminal,
-};
+use ratatui::{style::Color, DefaultTerminal};
 use std::fs;
 use std::io::{stdout, Read, Write};
 use std::path::PathBuf;
@@ -27,7 +24,7 @@ const TUI_VERSION_FILE: &str = ".version.txt";
 const USER_AGENT: &str = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36";
 
 // ─────────────────────────────────────────────────────────────
-// Theme Configuration
+// Theme Configuration — classic (non-purple) TUI palette
 // ─────────────────────────────────────────────────────────────
 pub struct Theme {
     pub bg: Color,
@@ -41,12 +38,12 @@ pub struct Theme {
 impl Default for Theme {
     fn default() -> Self {
         Self {
-            bg: Color::Rgb(15, 14, 26),      // Dark background
-            fg: Color::Rgb(244, 242, 255),   // Light text
-            accent: Color::Rgb(118, 86, 250),// Purple accent
+            bg: Color::Black,
+            fg: Color::White,
+            accent: Color::Cyan,
             accent_text: Color::Black,
-            muted: Color::Rgb(165, 159, 198),
-            border: Color::Rgb(35, 28, 74),
+            muted: Color::DarkGray,
+            border: Color::DarkGray,
         }
     }
 }
@@ -91,11 +88,11 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             .ok()
             .and_then(|p| p.parent().map(|p| p.to_path_buf()))
             .unwrap_or_else(|| PathBuf::from("."));
-        
+
         let base_dir = exe_dir.join("xREJENx").join("TUI");
         let zip_dir = base_dir.join("ZIP");
         let log_dir = base_dir.join("LOG");
-        
+
         let _ = fs::create_dir_all(&zip_dir);
         let _ = fs::create_dir_all(&log_dir);
 
@@ -108,7 +105,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             .output()
             .map(|o| String::from_utf8_lossy(&o.stdout).trim().to_string())
             .unwrap_or_else(|_| format!("{}", now));
-        
+
         let log_path = log_dir.join(format!("{}.txt", date_str));
         let session_log = fs::File::create(&log_path).ok();
 
@@ -136,9 +133,12 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
 
     let _ = execute!(stdout(), DisableMouseCapture);
     ratatui::restore();
-    let _ = execute!(stdout(), crossterm::terminal::Clear(crossterm::terminal::ClearType::All));
+    let _ = execute!(
+        stdout(),
+        crossterm::terminal::Clear(crossterm::terminal::ClearType::All)
+    );
     let _ = execute!(stdout(), crossterm::cursor::MoveTo(0, 0));
-    
+
     res
 }
 
@@ -161,16 +161,23 @@ fn run_boot(
         Ok(_) => {}
         Err(DepError::NoPkgMgr) => {
             boot.input_mode = true;
-            boot.status = "No package manager found. Enter command to install curl git unzip jq:".into();
+            boot.status =
+                "No package manager found. Enter command to install curl git unzip jq:".into();
             loop {
                 terminal.draw(|f| tui::draw(f, &boot))?;
-                if !event::poll(Duration::from_millis(100))? { continue; }
+                if !event::poll(Duration::from_millis(100))? {
+                    continue;
+                }
                 if let Event::Key(k) = event::read()? {
-                    if k.kind != KeyEventKind::Press { continue; }
+                    if k.kind != KeyEventKind::Press {
+                        continue;
+                    }
                     match k.code {
                         KeyCode::Esc => return Err("cancelled".into()),
                         KeyCode::Char(c) => boot.input_buffer.push(c),
-                        KeyCode::Backspace => { boot.input_buffer.pop(); },
+                        KeyCode::Backspace => {
+                            boot.input_buffer.pop();
+                        }
                         KeyCode::Enter if !boot.input_buffer.is_empty() => {
                             let cmd = boot.input_buffer.clone();
                             boot.input_mode = false;
@@ -226,23 +233,39 @@ fn run_boot(
 
     while app.launcher_path.is_none() {
         terminal.draw(|f| tui::draw(f, &boot))?;
-        if !event::poll(Duration::from_millis(100))? { continue; }
+        if !event::poll(Duration::from_millis(100))? {
+            continue;
+        }
         match event::read()? {
             Event::Key(k) if k.kind == KeyEventKind::Press => match k.code {
                 KeyCode::Esc => return Err("cancelled".into()),
                 KeyCode::Up => {
-                    if !boot.input_mode && boot.selected_path > 0 { boot.selected_path -= 1; }
+                    if !boot.input_mode && boot.selected_path > 0 {
+                        boot.selected_path -= 1;
+                    }
                 }
                 KeyCode::Down => {
-                    if !boot.input_mode && boot.selected_path + 1 < boot.found_paths.len() { boot.selected_path += 1; }
+                    if !boot.input_mode && boot.selected_path + 1 < boot.found_paths.len() {
+                        boot.selected_path += 1;
+                    }
                 }
-                KeyCode::Char(c) => { if boot.input_mode { boot.input_buffer.push(c); } }
-                KeyCode::Backspace => { if boot.input_mode { boot.input_buffer.pop(); } }
+                KeyCode::Char(c) => {
+                    if boot.input_mode {
+                        boot.input_buffer.push(c);
+                    }
+                }
+                KeyCode::Backspace => {
+                    if boot.input_mode {
+                        boot.input_buffer.pop();
+                    }
+                }
                 KeyCode::Enter => {
                     if boot.input_mode {
                         if !boot.input_buffer.is_empty() {
                             let p = PathBuf::from(&boot.input_buffer);
-                            if p.is_file() { app.launcher_path = Some(p); }
+                            if p.is_file() {
+                                app.launcher_path = Some(p);
+                            }
                         }
                     } else if !boot.found_paths.is_empty() {
                         app.launcher_path = Some(boot.found_paths[boot.selected_path].clone());
@@ -252,10 +275,14 @@ fn run_boot(
             },
             Event::Mouse(m) => match m.kind {
                 MouseEventKind::ScrollDown => {
-                    if !boot.input_mode && boot.selected_path + 1 < boot.found_paths.len() { boot.selected_path += 1; }
+                    if !boot.input_mode && boot.selected_path + 1 < boot.found_paths.len() {
+                        boot.selected_path += 1;
+                    }
                 }
                 MouseEventKind::ScrollUp => {
-                    if !boot.input_mode && boot.selected_path > 0 { boot.selected_path -= 1; }
+                    if !boot.input_mode && boot.selected_path > 0 {
+                        boot.selected_path -= 1;
+                    }
                 }
                 _ => {}
             },
@@ -268,11 +295,25 @@ fn run_boot(
 // ─────────────────────────────────────────────────────────────
 // Dependency Installer
 // ─────────────────────────────────────────────────────────────
-enum DepError { NoPkgMgr, Failed(String) }
+enum DepError {
+    NoPkgMgr,
+    Failed(String),
+}
 
-fn install_deps(boot: &mut BootState, terminal: &mut DefaultTerminal) -> Result<bool, DepError> {
-    if !cfg!(target_os = "linux") { return Ok(true); }
-    let has = |name: &str| Command::new("which").arg(name).output().map(|o| o.status.success()).unwrap_or(false);
+fn install_deps(
+    boot: &mut BootState,
+    terminal: &mut DefaultTerminal,
+) -> Result<bool, DepError> {
+    if !cfg!(target_os = "linux") {
+        return Ok(true);
+    }
+    let has = |name: &str| {
+        Command::new("which")
+            .arg(name)
+            .output()
+            .map(|o| o.status.success())
+            .unwrap_or(false)
+    };
 
     if has("curl") && has("jq") && has("git") && has("unzip") && has("tar") {
         boot.progress = 100.0;
@@ -281,23 +322,39 @@ fn install_deps(boot: &mut BootState, terminal: &mut DefaultTerminal) -> Result<
         return Ok(true);
     }
 
-    let pkg_cmd = if has("apt-get") { Some("apt-get install -y") }
-        else if has("dnf") { Some("dnf install -y") }
-        else if has("pacman") { Some("pacman -S --noconfirm --needed") }
-        else if has("zypper") { Some("zypper install -y") }
-        else if has("apk") { Some("apk add") }
-        else if has("xbps-install") { Some("xbps-install -y") }
-        else { None };
+    let pkg_cmd = if has("apt-get") {
+        Some("apt-get install -y")
+    } else if has("dnf") {
+        Some("dnf install -y")
+    } else if has("pacman") {
+        Some("pacman -S --noconfirm --needed")
+    } else if has("zypper") {
+        Some("zypper install -y")
+    } else if has("apk") {
+        Some("apk add")
+    } else if has("xbps-install") {
+        Some("xbps-install -y")
+    } else {
+        None
+    };
 
-    let Some(cmd) = pkg_cmd else { return Err(DepError::NoPkgMgr); };
+    let Some(cmd) = pkg_cmd else {
+        return Err(DepError::NoPkgMgr);
+    };
 
     boot.status = format!("Installing via: {}", cmd);
     boot.progress = 50.0;
     terminal.draw(|f| tui::draw(f, boot)).ok();
 
-    let status = Command::new("sh").arg("-c").arg(format!("{} curl git unzip jq tar", cmd)).status().map_err(|e| DepError::Failed(e.to_string()))?;
+    let status = Command::new("sh")
+        .arg("-c")
+        .arg(format!("{} curl git unzip jq tar", cmd))
+        .status()
+        .map_err(|e| DepError::Failed(e.to_string()))?;
 
-    if !status.success() { return Err(DepError::Failed("Installer failed".into())); }
+    if !status.success() {
+        return Err(DepError::Failed("Installer failed".into()));
+    }
     boot.progress = 100.0;
     boot.status = "Dependencies installed".into();
     terminal.draw(|f| tui::draw(f, boot)).ok();
@@ -339,7 +396,11 @@ fn tui_update(boot: &mut BootState, terminal: &mut DefaultTerminal) -> Result<()
 // ─────────────────────────────────────────────────────────────
 // Launcher Download (GitHub API)
 // ─────────────────────────────────────────────────────────────
-fn download_launcher(boot: &mut BootState, terminal: &mut DefaultTerminal, app: &App) -> Result<(), String> {
+fn download_launcher(
+    boot: &mut BootState,
+    terminal: &mut DefaultTerminal,
+    app: &App,
+) -> Result<(), String> {
     let exe_path = app.base_dir.join("horizon-launcher");
     if exe_path.is_file() {
         boot.status = "Launcher found".into();
@@ -371,7 +432,10 @@ fn download_launcher(boot: &mut BootState, terminal: &mut DefaultTerminal, app: 
         .call()
         .map_err(|e| format!("Download error: {}", e))?;
 
-    let total: u64 = resp.header("Content-Length").and_then(|s| s.parse().ok()).unwrap_or(0);
+    let total: u64 = resp
+        .header("Content-Length")
+        .and_then(|s| s.parse().ok())
+        .unwrap_or(0);
     let mut reader = resp.into_reader();
     let tmp_path = app.zip_dir.join("launcher_download.tar.gz");
     let mut f = fs::File::create(&tmp_path).map_err(|e| format!("Create file error: {}", e))?;
@@ -382,8 +446,11 @@ fn download_launcher(boot: &mut BootState, terminal: &mut DefaultTerminal, app: 
 
     loop {
         let n = reader.read(&mut buf).map_err(|e| format!("Read error: {}", e))?;
-        if n == 0 { break; }
-        f.write_all(&buf[..n]).map_err(|e| format!("Write error: {}", e))?;
+        if n == 0 {
+            break;
+        }
+        f.write_all(&buf[..n])
+            .map_err(|e| format!("Write error: {}", e))?;
         done += n as u64;
 
         if total > 0 {
@@ -405,7 +472,12 @@ fn download_launcher(boot: &mut BootState, terminal: &mut DefaultTerminal, app: 
 
     let dest = app.base_dir.clone();
     if tmp_path.extension().and_then(|s| s.to_str()) == Some("gz") {
-        let _ = Command::new("tar").arg("-xf").arg(&tmp_path).arg("-C").arg(&dest).status();
+        let _ = Command::new("tar")
+            .arg("-xf")
+            .arg(&tmp_path)
+            .arg("-C")
+            .arg(&dest)
+            .status();
     } else {
         let _ = fs::rename(&tmp_path, &exe_path);
     }
@@ -413,7 +485,13 @@ fn download_launcher(boot: &mut BootState, terminal: &mut DefaultTerminal, app: 
     if let Ok(entries) = fs::read_dir(&dest) {
         for entry in entries.flatten() {
             let p = entry.path();
-            if p.is_file() && p.file_name().unwrap().to_string_lossy().contains("horizon-launcher") && p != exe_path {
+            if p.is_file()
+                && p.file_name()
+                    .unwrap()
+                    .to_string_lossy()
+                    .contains("horizon-launcher")
+                && p != exe_path
+            {
                 let _ = fs::rename(p, &exe_path);
                 break;
             }
@@ -486,93 +564,125 @@ fn run_main_loop(
     app: &mut App,
 ) -> Result<(), Box<dyn std::error::Error>> {
     if let Some(p) = app.launcher_path.clone() {
-        app.login_state.refresh(&p, &app.log_dir, &mut app.session_log);
+        app.login_state
+            .refresh(&p, &app.log_dir, &mut app.session_log);
     }
 
     while !app.should_quit {
         if app.login_state.poll_sign_in() {
             if let Some(p) = app.launcher_path.clone() {
-                app.login_state.finish_sign_in(&p, &app.log_dir, &mut app.session_log);
+                app.login_state
+                    .finish_sign_in(&p, &app.log_dir, &mut app.session_log);
             }
         }
+
+        // Poll background refresh (non-blocking)
+        app.menu_state.poll_refresh();
 
         terminal.draw(|f| match app.screen {
             AppScreen::Login => login::draw(f, app),
             AppScreen::MainMenu => mainmenu::draw(f, app),
         })?;
 
-        if !event::poll(Duration::from_millis(100))? { continue; }
+        if !event::poll(Duration::from_millis(100))? {
+            continue;
+        }
 
         match event::read()? {
-            Event::Key(k) if k.kind == KeyEventKind::Press => {
-                match app.screen {
-                    AppScreen::Login => {
-                        if app.login_state.is_signing_in() {
-                            if matches!(k.code, KeyCode::Char('q') | KeyCode::Esc) { return Ok(()); }
-                            continue;
+            Event::Key(k) if k.kind == KeyEventKind::Press => match app.screen {
+                AppScreen::Login => {
+                    if app.login_state.is_signing_in() {
+                        if matches!(k.code, KeyCode::Char('q') | KeyCode::Esc) {
+                            return Ok(());
                         }
-                        let launcher = match app.launcher_path.clone() {
-                            Some(p) => p,
-                            None => return Ok(()),
-                        };
-                        let log_dir = app.log_dir.clone();
-                        match k.code {
-                            KeyCode::Char('q') | KeyCode::Esc => return Ok(()),
-                            KeyCode::Tab => app.login_state.toggle_focus(),
-                            KeyCode::Down | KeyCode::Char('j') => app.login_state.move_down(),
-                            KeyCode::Up | KeyCode::Char('k') => app.login_state.move_up(),
-                            KeyCode::Right | KeyCode::Char('l') => app.login_state.move_right(),
-                            KeyCode::Left | KeyCode::Char('h') => app.login_state.move_left(),
-                            KeyCode::Enter => {
-                                if app.login_state.focus == login::LoginFocus::Accounts {
-                                    if app.login_state.accounts.is_empty() {
-                                        let _ = app.login_state.start_sign_in(&launcher, &log_dir, &mut app.session_log);
-                                    } else {
-                                        let name = app.login_state.accounts[app.login_state.selected].name.clone();
-                                        if let Err(e) = app.login_state.select_account(&launcher, &name, &log_dir, &mut app.session_log) {
-                                            app.login_state.status = format!("Failed: {}", e);
-                                        } else {
-                                            app.login_state.status = format!("Switched to {}", name);
-                                        }
-                                    }
+                        continue;
+                    }
+                    let launcher = match app.launcher_path.clone() {
+                        Some(p) => p,
+                        None => return Ok(()),
+                    };
+                    let log_dir = app.log_dir.clone();
+                    match k.code {
+                        KeyCode::Char('q') | KeyCode::Esc => return Ok(()),
+                        KeyCode::Tab => app.login_state.toggle_focus(),
+                        KeyCode::Down | KeyCode::Char('j') => app.login_state.move_down(),
+                        KeyCode::Up | KeyCode::Char('k') => app.login_state.move_up(),
+                        KeyCode::Right | KeyCode::Char('l') => app.login_state.move_right(),
+                        KeyCode::Left | KeyCode::Char('h') => app.login_state.move_left(),
+                        KeyCode::Enter => {
+                            if app.login_state.focus == login::LoginFocus::Accounts {
+                                if app.login_state.accounts.is_empty() {
+                                    let _ = app.login_state.start_sign_in(
+                                        &launcher,
+                                        &log_dir,
+                                        &mut app.session_log,
+                                    );
                                 } else {
-                                    match app.login_state.btn_selected {
-                                        0 => { let _ = app.login_state.start_sign_in(&launcher, &log_dir, &mut app.session_log); }
-                                        1 => { let _ = app.login_state.start_sign_in(&launcher, &log_dir, &mut app.session_log); }
-                                        2 => { 
-                                            if app.login_state.is_logged_in() { 
-                                                app.screen = AppScreen::MainMenu; 
-                                                if let Some(p) = app.launcher_path.clone() {
-                                                    app.menu_state.refresh(&p);
-                                                }
-                                            } else {
-                                                app.login_state.status = "Must be logged in to continue".into();
-                                            }
-                                        }
-                                        3 => return Ok(()),
-                                        _ => {}
+                                    let name = app.login_state.accounts
+                                        [app.login_state.selected]
+                                        .name
+                                        .clone();
+                                    if let Err(e) = app.login_state.select_account(
+                                        &launcher,
+                                        &name,
+                                        &log_dir,
+                                        &mut app.session_log,
+                                    ) {
+                                        app.login_state.status = format!("Failed: {}", e);
+                                    } else {
+                                        app.login_state.status = format!("Switched to {}", name);
                                     }
                                 }
+                            } else {
+                                match app.login_state.btn_selected {
+                                    0 | 1 => {
+                                        let _ = app.login_state.start_sign_in(
+                                            &launcher,
+                                            &log_dir,
+                                            &mut app.session_log,
+                                        );
+                                    }
+                                    2 => {
+                                        if app.login_state.is_logged_in() {
+                                            // Switch screen FIRST so next draw shows MainMenu
+                                            app.screen = AppScreen::MainMenu;
+                                            // Kick off data load in background — NEVER blocks
+                                            if let Some(p) = app.launcher_path.clone() {
+                                                app.menu_state.start_refresh(&p);
+                                            }
+                                        } else {
+                                            app.login_state.status =
+                                                "Must be logged in to continue".into();
+                                        }
+                                    }
+                                    3 => return Ok(()),
+                                    _ => {}
+                                }
                             }
-                            _ => {}
                         }
-                    }
-                    AppScreen::MainMenu => {
-                        mainmenu::handle_key(app, k.code);
+                        _ => {}
                     }
                 }
-            }
+                AppScreen::MainMenu => {
+                    mainmenu::handle_key(app, k.code);
+                }
+            },
             Event::Mouse(m) => match m.kind {
                 MouseEventKind::ScrollDown => {
-                    if app.screen == AppScreen::Login { app.login_state.move_down(); }
+                    if app.screen == AppScreen::Login {
+                        app.login_state.move_down();
+                    }
                 }
                 MouseEventKind::ScrollUp => {
-                    if app.screen == AppScreen::Login { app.login_state.move_up(); }
+                    if app.screen == AppScreen::Login {
+                        app.login_state.move_up();
+                    }
                 }
                 MouseEventKind::Down(crossterm::event::MouseButton::Left) => {
                     let launcher = app.launcher_path.clone().unwrap_or_default();
                     if app.screen == AppScreen::Login {
-                        app.login_state.handle_click(m.column, m.row, &launcher, &app.log_dir);
+                        app.login_state
+                            .handle_click(m.column, m.row, &launcher, &app.log_dir);
                     } else {
                         mainmenu::handle_click(app, m.column, m.row);
                     }
@@ -589,40 +699,58 @@ fn search_launchers(base: PathBuf) -> Vec<PathBuf> {
     let mut out = Vec::new();
     let mut seen = std::collections::HashSet::new();
     let push = |p: PathBuf, out: &mut Vec<PathBuf>, seen: &mut std::collections::HashSet<PathBuf>| {
-        if p.is_file() && seen.insert(p.clone()) { out.push(p); }
+        if p.is_file() && seen.insert(p.clone()) {
+            out.push(p);
+        }
     };
 
     let home = std::env::var("HOME").unwrap_or_default();
-    
+
     push(base.join("horizon-launcher"), &mut out, &mut seen);
 
     let cfg = PathBuf::from(&home).join(".config/horizon-cli/path.conf");
     if let Ok(s) = std::fs::read_to_string(&cfg) {
         let dir = s.trim();
-        if !dir.is_empty() { push(PathBuf::from(dir).join("horizon-launcher"), &mut out, &mut seen); }
+        if !dir.is_empty() {
+            push(PathBuf::from(dir).join("horizon-launcher"), &mut out, &mut seen);
+        }
     }
 
-    for c in [format!("{}/.local/bin/horizon-launcher", home), format!("{}/Documents/HorizonMC/horizon-launcher", home)] {
+    for c in [
+        format!("{}/.local/bin/horizon-launcher", home),
+        format!("{}/Documents/HorizonMC/horizon-launcher", home),
+    ] {
         push(PathBuf::from(c), &mut out, &mut seen);
     }
     out
 }
 
 fn read_tui_version() -> String {
-    std::env::current_exe().ok().and_then(|p| p.parent().map(|p| p.to_path_buf()))
-        .map(|d| d.join(TUI_VERSION_FILE)).and_then(|p| std::fs::read_to_string(p).ok())
-        .map(|s| s.trim().to_string()).unwrap_or_else(|| "0.0.0".into())
+    std::env::current_exe()
+        .ok()
+        .and_then(|p| p.parent().map(|p| p.to_path_buf()))
+        .map(|d| d.join(TUI_VERSION_FILE))
+        .and_then(|p| std::fs::read_to_string(p).ok())
+        .map(|s| s.trim().to_string())
+        .unwrap_or_else(|| "0.0.0".into())
 }
 
 fn write_tui_version(v: &str) {
-    if let Some(p) = std::env::current_exe().ok().and_then(|p| p.parent().map(|p| p.to_path_buf())).map(|d| d.join(TUI_VERSION_FILE)) {
+    if let Some(p) = std::env::current_exe()
+        .ok()
+        .and_then(|p| p.parent().map(|p| p.to_path_buf()))
+        .map(|d| d.join(TUI_VERSION_FILE))
+    {
         let _ = std::fs::write(p, v);
     }
 }
 
 fn fetch_latest_version() -> Result<String, String> {
     let url = format!("https://api.github.com/repos/{}/releases/latest", TUI_REPO);
-    let resp = ureq::get(&url).set("User-Agent", USER_AGENT).call().map_err(|e| format!("HTTP {}", e))?;
+    let resp = ureq::get(&url)
+        .set("User-Agent", USER_AGENT)
+        .call()
+        .map_err(|e| format!("HTTP {}", e))?;
     let body = resp.into_string().map_err(|e| format!("Read {}", e))?;
     extract_tag(&body).ok_or_else(|| "no tag_name".into())
 }
@@ -639,11 +767,21 @@ fn extract_tag(body: &str) -> Option<String> {
 }
 
 fn download_tui<F>(version: &str, mut on_pct: F) -> Result<(), String>
-where F: FnMut(f64, String, Option<(u64, u64)>),
+where
+    F: FnMut(f64, String, Option<(u64, u64)>),
 {
-    let url = format!("https://github.com/{}/releases/download/v{}/Horizon-tui-{}.zip", TUI_REPO, version, version);
-    let resp = ureq::get(&url).set("User-Agent", USER_AGENT).call().map_err(|e| format!("HTTP {}", e))?;
-    let total: u64 = resp.header("Content-Length").and_then(|s| s.parse().ok()).unwrap_or(0);
+    let url = format!(
+        "https://github.com/{}/releases/download/v{}/Horizon-tui-{}.zip",
+        TUI_REPO, version, version
+    );
+    let resp = ureq::get(&url)
+        .set("User-Agent", USER_AGENT)
+        .call()
+        .map_err(|e| format!("HTTP {}", e))?;
+    let total: u64 = resp
+        .header("Content-Length")
+        .and_then(|s| s.parse().ok())
+        .unwrap_or(0);
     let mut reader = resp.into_reader();
     let tmp = std::env::temp_dir().join(format!("horizon-tui-{}.zip", version));
     let mut f = std::fs::File::create(&tmp).map_err(|e| format!("create: {}", e))?;
@@ -652,19 +790,33 @@ where F: FnMut(f64, String, Option<(u64, u64)>),
     let mut last = -1.0;
     loop {
         let n = reader.read(&mut buf).map_err(|e| format!("read: {}", e))?;
-        if n == 0 { break; }
+        if n == 0 {
+            break;
+        }
         f.write_all(&buf[..n]).map_err(|e| format!("write: {}", e))?;
         done += n as u64;
         if total > 0 {
             let pct = (done as f64 / total as f64) * 100.0;
             if pct - last >= 1.0 {
                 last = pct;
-                on_pct(pct, format!("Downloading {:.0}%", pct), Some((done, total)));
+                on_pct(
+                    pct,
+                    format!("Downloading {:.0}%", pct),
+                    Some((done, total)),
+                );
             }
         }
     }
-    let dest = std::env::current_exe().ok().and_then(|p| p.parent().map(|p| p.to_path_buf())).ok_or("no exe dir")?;
-    let _ = Command::new("unzip").arg("-o").arg(&tmp).arg("-d").arg(&dest).status();
+    let dest = std::env::current_exe()
+        .ok()
+        .and_then(|p| p.parent().map(|p| p.to_path_buf()))
+        .ok_or("no exe dir")?;
+    let _ = Command::new("unzip")
+        .arg("-o")
+        .arg(&tmp)
+        .arg("-d")
+        .arg(&dest)
+        .status();
     let _ = std::fs::remove_file(&tmp);
     Ok(())
 }
