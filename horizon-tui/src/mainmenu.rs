@@ -374,20 +374,14 @@ pub fn draw(f: &mut Frame, app: &mut App) {
     ]).split(inner_area);
 
     // ── Sidebar (Instances) ─────────────────────────────────
-    // Draw a continuous top line to connect the sidebar and main area
-    let top_line = Block::default().borders(Borders::TOP).border_style(Style::default().fg(theme.border));
-    f.render_widget(top_line, inner_area);
-
     // Sidebar (Instances)
     let side_block = Block::default()
-        .borders(Borders::RIGHT)
-        .border_style(Style::default().fg(theme.border));
+        .borders(Borders::ALL)
+        .border_style(Style::default().fg(theme.border))
+        .title(Span::styled(" INSTANCES ", Style::default().fg(theme.fg)))
+        .title_alignment(Alignment::Left);
     let side_inner = side_block.inner(chunks[0]);
     f.render_widget(side_block, chunks[0]);
-
-    // Sidebar Title
-    let title_rect = Rect { x: side_inner.x, y: side_inner.y, width: side_inner.width, height: 1 };
-    f.render_widget(Paragraph::new(Span::styled(" INSTANCES ", Style::default().fg(theme.fg))), title_rect);
 
     let sidebar_chunks = Layout::vertical([
         Constraint::Length(1), // Spacer
@@ -433,18 +427,29 @@ pub fn draw(f: &mut Frame, app: &mut App) {
     // ── Main Area ───────────────────────────────────────────
     let main_area = chunks[1];
     let main_chunks = Layout::vertical([
-        Constraint::Length(2), // Top tabs
-        Constraint::Length(3), // Title & Buttons
-        Constraint::Length(2), // Sub tabs
-        Constraint::Min(0),    // Content list
+        Constraint::Length(3), // Top tabs
+        Constraint::Min(0),    // Inner Panel
     ]).split(main_area);
 
     // 1. Top Tabs
     let top_tab_block = Block::default()
-        .borders(Borders::BOTTOM)
+        .borders(Borders::ALL)
         .border_style(Style::default().fg(theme.border));
     let top_tab_inner = top_tab_block.inner(main_chunks[0]);
     f.render_widget(top_tab_block, main_chunks[0]);
+
+    // 2. Inner Panel
+    let inner_block = Block::default()
+        .borders(Borders::ALL)
+        .border_style(Style::default().fg(theme.border));
+    let inner_area = inner_block.inner(main_chunks[1]);
+    f.render_widget(inner_block, main_chunks[1]);
+
+    let inner_chunks = Layout::vertical([
+        Constraint::Length(3), // Title & Buttons
+        Constraint::Length(2), // Sub tabs
+        Constraint::Min(0),    // Content list
+    ]).split(inner_area);
 
     let mut tab_spans = Vec::new();
     app.menu_state.tab_rects.clear();
@@ -470,7 +475,7 @@ pub fn draw(f: &mut Frame, app: &mut App) {
     let title_chunks = Layout::horizontal([
         Constraint::Min(20),
         Constraint::Length(23), // Prepare & Play Box
-    ]).split(main_chunks[1]);
+    ]).split(inner_chunks[0]);
 
     f.render_widget(
         Paragraph::new(" Horizon\n You haven't played this yet. Press Play to start.")
@@ -494,8 +499,8 @@ pub fn draw(f: &mut Frame, app: &mut App) {
 
     // 3. Sub Tabs
     let sub_tab_block = Block::default().borders(Borders::BOTTOM).border_style(Style::default().fg(theme.border));
-    let sub_tab_inner = sub_tab_block.inner(main_chunks[2]);
-    f.render_widget(sub_tab_block, main_chunks[2]);
+    let sub_tab_inner = sub_tab_block.inner(inner_chunks[1]);
+    f.render_widget(sub_tab_block, inner_chunks[1]);
 
     let mut sub_spans = Vec::new();
     app.menu_state.sub_tab_rects.clear();
@@ -521,13 +526,13 @@ pub fn draw(f: &mut Frame, app: &mut App) {
     if app.menu_state.loading && app.menu_state.content_list.is_empty() {
         f.render_widget(
             Paragraph::new(" Loading directory…").style(Style::default().fg(theme.muted)),
-            main_chunks[3]
+            inner_chunks[2]
         );
     } else if app.menu_state.content_list.is_empty() {
         f.render_widget(
             Paragraph::new(" No files found in this directory. ")
                 .style(Style::default().fg(theme.muted)),
-            main_chunks[3]
+            inner_chunks[2]
         );
     } else {
         let content_items: Vec<ListItem> = app.menu_state.content_list.iter().enumerate().map(|(i, item)| {
@@ -542,7 +547,7 @@ pub fn draw(f: &mut Frame, app: &mut App) {
 
         let mut list_state = ListState::default();
         list_state.select(Some(app.menu_state.selected_content));
-        f.render_stateful_widget(List::new(content_items), main_chunks[3], &mut list_state);
+        f.render_stateful_widget(List::new(content_items), inner_chunks[2], &mut list_state);
     }
 }
 
